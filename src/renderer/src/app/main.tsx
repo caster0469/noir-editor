@@ -1,0 +1,83 @@
+import { createRoot } from 'react-dom/client'
+import type { Command } from '../../../shared/ipc'
+import { isMac } from '../components/Welcome'
+import {
+  applySettings,
+  decideWindowClose,
+  execute,
+  fileChanges,
+  run,
+  setup
+} from '../features/actions'
+import { currentView } from '../features/editors'
+import { localized } from '../locales'
+import { setSession } from '../stores/session'
+import '../styles/base.css'
+import { App } from './App'
+
+const subscriptions = [
+  window.noir.on('settingsChanged', (settings) => {
+    void applySettings(settings)
+  }),
+  window.noir.on(
+    'filesChanged',
+    (paths) => void run(() => fileChanges(paths), false)
+  ),
+  window.noir.on('watchFailed', (error) => setSession({ error })),
+  window.noir.on('command', (command) => void run(() => execute(command))),
+  window.noir.on('closeRequested', (id) => void decideWindowClose(id))
+]
+
+const common: Record<string, Command> = {
+  o: 'openFile',
+  'shift+o': 'openFolder',
+  s: 'save',
+  'shift+s': 'saveAs',
+  'alt+s': 'saveAll',
+  w: 'closeTab',
+  'shift+n': 'newWindow',
+  f: 'find',
+  b: 'toggleSidebar',
+  ',': 'preferences'
+}
+const platform: Record<string, Command> = isMac
+  ? { 'alt+f': 'replace' }
+  : { h: 'replace' }
+
+const keydown = (event: KeyboardEvent) => {
+  if (
+    event.isComposing ||
+    event.keyCode === 229 ||
+    currentView()?.composing ||
+    (isMac
+      ? !event.metaKey || event.ctrlKey
+      : !event.ctrlKey || event.metaKey) ||
+    event.getModifierState('AltGraph')
+  )
+    return
+  const physical = event.code.startsWith('Key')
+    ? event.code.slice(3).toLowerCase()
+    : event.key.toLowerCase()
+  const key = `${event.altKey ? 'alt+' : ''}${event.shiftKey ? 'shift+' : ''}${physical}`
+  const command = platform[key] ?? common[key]
+  if (!command) return
+  event.preventDefault()
+  if (!event.repeat) void run(() => execute(command))
+}
+document.addEventListener('keydown', keydown, true)
+window.addEventListener(
+  'beforeunload',
+  () => {
+    for (const unsubscribe of subscriptions) unsubscribe()
+    document.removeEventListener('keydown', keydown, true)
+  },
+  { once: true }
+)
+
+const container = document.getElementById('root')
+if (!container) throw new Error('Noir root element is missing.')
+const root = createRoot(container)
+void localized.then(() => {
+  root.render(<App />)
+  return run(setup)
+})

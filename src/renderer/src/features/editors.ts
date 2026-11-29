@@ -1,0 +1,152 @@
+import { EditorSelection, EditorState } from '@codemirror/state'
+import type { StateEffect } from '@codemirror/state'
+import { EditorView } from '@codemirror/view'
+import type { Document } from '../../../shared/ipc'
+import type { Preferences } from '../../../shared/settings'
+import { session, setSession, patchTab } from '../stores/session'
+import { sameContent, syncEndings } from '../stores/tabs'
+import {
+  createEditorState,
+  editorPreferences,
+  japanesePhrases,
+  languageCompartment,
+  phrasesCompartment,
+  preferencesCompartment
+} from './editor-state'
+import { loadLanguage } from './languages'
+
+const states = new Map<number, EditorState>()
+let view: EditorView | undefined
+let displayed: number | null = null
+
+function updateCursor(state: EditorState) {
+  const position = state.selection.main.head
+  const line = state.doc.lineAt(position)
+  const column = position - line.from + 1
+  const cursor = session().cursor
+  if (cursor.line !== line.number || cursor.column !== column)
+    setSession({ cursor: { line: line.number, column } })
+}
+
+const listener = EditorView.updateListener.of((update) => {
+  if (displayed === null) return
+  states.set(displayed, update.state)
+  const previous = session().tabs.find((tab) => tab.id === displayed)
+  if (previous && update.docChanged) {
+    const dirty = !sameContent(previous.savedVersion, update.state.doc)
+    if (
+      previous.endings ||
+      dirty !== previous.dirty ||
+      previous.lineCount !== update.state.doc.lines
+    ) {
+      patchTab(previous.id, (tab) => {
+        const next = dirty
+          ? syncEndings(tab, update.changes, update.startState.doc)
+          : { ...tab, eol: tab.file.eol, endings: tab.file.lineEndings }
+        return { ...next, dirty, lineCount: update.state.doc.lines }
+      })
+    }
+  }
+  updateCursor(update.state)
+})
+
+export function addState(id: number, file: Document) {
+  const state = createEditorState(
+    file,
+    session().settings.preferences,
+    [],
+    listener
+  )
+  states.set(id, state)
+  void updateLanguage(id, file.name)
+  return state
+}
+
+export function activate(id: number | null, focus = true) {
+  const prior = displayed
+  displayed = id
+  setSession({ active: id, showSettings: false })
+  const state = id === null ? undefined : states.get(id)
+  if (!state) return
+  if (view && prior !== id) view.setState(state)
+  if (focus) view?.focus()
+  updateCursor(state)
+}
+
+export function mountEditor(parent: HTMLElement, label: string) {
+  const state = displayed === null ? undefined : states.get(displayed)
+  view = new EditorView({ parent, state: state ?? EditorState.create() })
+  view.contentDOM.setAttribute('aria-label', label)
+  if (displayed !== null) view.focus()
+  return () => {
+    view?.destroy()
+    view = undefined
+  }
+}
+
+export const getState = (id: number) => states.get(id)
+export const currentView = () => view
+export const removeState = (id: number) => states.delete(id)
+
+function applyState(id: number, next: EditorState) {
+  states.set(id, next)
+  if (displayed === id) {
+    view?.setState(next)
+    updateCursor(next)
+  }
+}
+
+export function replaceState(id: number, file: Document) {
+  const previous = states.get(id)
+  const next = createEditorState(
+    file,
+    session().settings.preferences,
+    [],
+    listener
+  )
+  const adjusted = previous
+    ? next.update({
+        selection: EditorSelection.cursor(
+          Math.min(previous.selection.main.head, next.doc.length)
+        )
+      }).state
+    : next
+  applyState(id, adjusted)
+  void updateLanguage(id, file.name)
+  return adjusted
+}
+
+async function updateLanguage(id: number, name: string) {
+  try {
+    const language = await loadLanguage(name)
+    if (session().tabs.find((tab) => tab.id === id)?.file.name !== name) return
+    reconfigure(id, [languageCompartment.reconfigure(language)])
+  } catch {
+    setSession({ error: 'io' })
+  }
+}
+
+export function renameState(id: number, name: string) {
+  void updateLanguage(id, name)
+}
+
+function reconfigure(id: number, effects: readonly StateEffect<unknown>[]) {
+  const state = states.get(id)
+  if (!state) return
+  const transaction = state.update({ effects })
+  if (displayed === id && view) view.dispatch(transaction)
+  else states.set(id, transaction.state)
+}
+
+export function applyPreferences(preferences: Preferences) {
+  for (const id of states.keys()) {
+    reconfigure(id, [
+      preferencesCompartment.reconfigure(editorPreferences(preferences)),
+      phrasesCompartment.reconfigure(
+        EditorState.phrases.of(
+          preferences.locale === 'ja' ? japanesePhrases : {}
+        )
+      )
+    ])
+  }
+}

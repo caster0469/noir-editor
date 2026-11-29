@@ -1,0 +1,43 @@
+import { create } from 'zustand'
+import type { Entry, ErrorCode, Project } from '../../../shared/ipc'
+import { defaultSettings } from '../../../shared/constants'
+import type { Settings } from '../../../shared/settings'
+import type { Tab } from './tabs'
+
+type Directory = { entries: Entry[]; loading?: boolean; error?: ErrorCode }
+
+interface Session {
+  ready: boolean
+  settings: Settings
+  project: Project | null
+  directories: Record<string, Directory | undefined>
+  expanded: string[]
+  tabs: Tab[]
+  active: number | null
+  cursor: { line: number; column: number }
+  sidebar: boolean
+  showSettings: boolean
+  error?: ErrorCode
+}
+
+export const useSession = create<Session>(() => ({
+  ready: false,
+  settings: defaultSettings,
+  project: null,
+  directories: {},
+  expanded: [],
+  tabs: [],
+  active: null,
+  cursor: { line: 1, column: 1 },
+  sidebar: true,
+  showSettings: false
+}))
+
+export const session = useSession.getState
+export const setSession = useSession.setState
+
+export function patchTab(id: number, update: (tab: Tab) => Tab) {
+  setSession(({ tabs }) => ({
+    tabs: tabs.map((tab) => (tab.id === id ? update(tab) : tab))
+  }))
+}
