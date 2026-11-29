@@ -1,0 +1,5 @@
+pnpm-lock.yaml
+out
+dist
+test-results
+playwright-report

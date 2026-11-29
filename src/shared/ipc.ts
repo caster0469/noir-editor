@@ -1,0 +1,137 @@
+import { z } from 'zod'
+import { preferencesPatchSchema } from './settings'
+import type { Settings } from './settings'
+
+import { maxFileBytes } from './constants'
+const path = z
+  .string()
+  .min(1)
+  .max(32768)
+  .refine((value) => !value.includes('\0'))
+const revision = z.string().regex(/^[a-f0-9]{64}$/)
+
+export const textSchema = z.strictObject({
+  text: z.string().max(maxFileBytes),
+  encoding: z.enum(['utf8', 'utf8-bom']),
+  eol: z.enum(['lf', 'crlf', 'cr', 'mixed', 'none']),
+  lineEndings: z
+    .array(z.enum(['lf', 'crlf', 'cr']))
+    .max(maxFileBytes)
+    .optional()
+})
+
+export const schemas = {
+  bootstrap: z.undefined(),
+  project: z.undefined(),
+  openFolder: z.undefined(),
+  openRecent: path,
+  openFile: z.undefined(),
+  list: path,
+  read: path,
+  save: z.strictObject({ path, content: textSchema, revision }),
+  saveAs: z.strictObject({
+    path,
+    content: textSchema,
+    openPaths: z.array(path).max(1000)
+  }),
+  create: z.strictObject({
+    parent: path,
+    name: z.string().min(1).max(255),
+    kind: z.enum(['file', 'directory'])
+  }),
+  rename: z.strictObject({ path, name: z.string().min(1).max(255) }),
+  trash: path,
+  watch: z.strictObject({
+    directories: z.array(path).max(1024),
+    files: z.array(path).max(1000)
+  }),
+  settings: preferencesPatchSchema,
+  newWindow: z.undefined(),
+  closeDecision: z.strictObject({
+    id: z.number().int().positive(),
+    close: z.boolean()
+  }),
+  confirmUnsaved: z.string().max(512)
+}
+
+export type Input<K extends keyof typeof schemas> = z.input<(typeof schemas)[K]>
+export type Parsed<K extends keyof typeof schemas> = z.output<
+  (typeof schemas)[K]
+>
+export type TextContent = z.infer<typeof textSchema>
+export type Entry = {
+  path: string
+  name: string
+  kind: 'file' | 'directory' | 'link'
+}
+export type Project = { path: string; name: string }
+export type Document = TextContent & {
+  path: string
+  name: string
+  revision: string
+}
+export type ErrorCode =
+  | 'invalid'
+  | 'outside'
+  | 'link'
+  | 'missing'
+  | 'exists'
+  | 'access'
+  | 'unsupported'
+  | 'tooLarge'
+  | 'conflict'
+  | 'openTarget'
+  | 'io'
+export type Result<T> = { ok: true; value: T } | { ok: false; error: ErrorCode }
+export type Command =
+  | 'openFile'
+  | 'openFolder'
+  | 'newWindow'
+  | 'save'
+  | 'saveAll'
+  | 'saveAs'
+  | 'closeTab'
+  | 'find'
+  | 'replace'
+  | 'undo'
+  | 'redo'
+  | 'toggleSidebar'
+  | 'preferences'
+
+export interface Responses {
+  bootstrap: Settings
+  project: Project | null
+  openFolder: Project | null
+  openRecent: Project
+  openFile: Document | null
+  list: Entry[]
+  read: Document
+  save: Document
+  saveAs: Document | null
+  create: Entry
+  rename: Entry
+  trash: boolean
+  watch: void
+  settings: Settings
+  newWindow: void
+  closeDecision: void
+  confirmUnsaved: 'save' | 'discard' | 'cancel'
+}
+
+export interface Events {
+  settingsChanged: Settings
+  filesChanged: string[]
+  watchFailed: ErrorCode
+  command: Command
+  closeRequested: number
+}
+export type EventName = keyof Events
+export type Operation = keyof Responses
+export type NoirAPI = {
+  [K in Operation]: (input: Input<K>) => Promise<Result<Responses[K]>>
+} & {
+  on<K extends EventName>(
+    name: K,
+    listener: (payload: Events[K]) => void
+  ): () => void
+}
