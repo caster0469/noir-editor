@@ -2,18 +2,6 @@
 
 :root {
   color-scheme: dark;
-  --background: #101010;
-  --sidebar: #181818;
-  --surface: #202020;
-  --hover: #292929;
-  --selected: #333333;
-  --border: #303030;
-  --text: #e5e5e5;
-  --secondary: #a0a0a0;
-  --muted: #777777;
-  --success: #8fbc8f;
-  --warning: #d6b477;
-  --error: #d77777;
   --rail-width: 52px;
   --sidebar-width: clamp(178px, 22vw, 254px);
   font:
@@ -25,18 +13,6 @@
 
 :root[data-theme='light'] {
   color-scheme: light;
-  --background: #f9f9f9;
-  --sidebar: #eeeeee;
-  --surface: #e7e7e7;
-  --hover: #e0e0e0;
-  --selected: #d4d4d4;
-  --border: #d1d1d1;
-  --text: #222222;
-  --secondary: #525252;
-  --muted: #626262;
-  --success: #356645;
-  --warning: #805900;
-  --error: #993b3b;
 }
 
 html,
@@ -55,7 +31,7 @@ select {
   font: inherit;
 }
 :focus-visible {
-  outline: 1px solid var(--text);
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 svg {
@@ -200,6 +176,9 @@ svg {
 .tree-row[aria-disabled='true'] {
   color: var(--muted);
   cursor: default;
+}
+.tree-row[aria-current][aria-disabled='true'] {
+  color: var(--secondary);
 }
 .tree-disclosure {
   display: inline-flex;
@@ -397,9 +376,6 @@ svg {
   min-height: 0;
   overflow: hidden;
 }
-.editor-surface .cm-editor.cm-focused {
-  outline: none;
-}
 .editor-surface .cm-search label {
   display: inline-flex;
   align-items: center;
@@ -449,7 +425,7 @@ svg {
 }
 
 .button {
-  border: 1px solid var(--border);
+  border: 1px solid var(--control);
   border-radius: 3px;
   background: var(--surface);
   color: var(--text);
@@ -460,7 +436,7 @@ svg {
   background: var(--hover);
 }
 .button-primary {
-  border-color: var(--muted);
+  border-color: var(--secondary);
 }
 .error-banner,
 .disk-notice {
@@ -519,7 +495,7 @@ svg {
   color: var(--text);
 }
 .name-dialog::backdrop {
-  background: #0007;
+  background: var(--dialog-backdrop);
 }
 .name-dialog h2 {
   margin-bottom: 14px;
@@ -537,7 +513,7 @@ svg {
 .settings-grid select {
   width: 100%;
   padding: 6px 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control);
   border-radius: 3px;
   background: var(--background);
   color: var(--text);
@@ -570,7 +546,7 @@ svg {
   gap: 8px;
 }
 .settings-grid input[type='checkbox'] {
-  accent-color: var(--secondary);
+  accent-color: var(--control);
 }
 .form-actions {
   display: flex;

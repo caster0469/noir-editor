@@ -6,6 +6,7 @@ import { locale } from '../locales'
 import { patchTab, session, setSession } from '../stores/session'
 import { contentOf, sameContent } from '../stores/tabs'
 import type { Tab } from '../stores/tabs'
+import { applyTheme } from '../theme/css'
 import { clientError, unwrap, within } from './client'
 import {
   activate,
@@ -37,7 +38,7 @@ export async function applySettings(settings: Settings) {
   if (locale.language !== settings.preferences.locale)
     await locale.changeLanguage(settings.preferences.locale)
   document.documentElement.lang = settings.preferences.locale
-  document.documentElement.dataset.theme = settings.preferences.theme
+  applyTheme(document.documentElement, settings.preferences)
   const previous = session().settings.preferences
   if (
     Object.keys(previous).some(

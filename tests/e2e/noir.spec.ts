@@ -11,7 +11,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
+import { themes } from '../../src/shared/theme'
 import type { NoirAPI } from '../../src/shared/ipc'
+import { themeSamples } from '../fixtures/theme-samples'
 
 let app: ElectronApplication
 let fixture: string
@@ -215,4 +217,187 @@ test('creates and renames files from the explorer and saves every edited tab', a
   expect(
     await readFile(join(project, 'src', 'draft.js'), 'utf8').catch(() => null)
   ).toBeNull()
+})
+
+function rgb(hex: string) {
+  const channels = hex.slice(1).match(/../g) ?? []
+  return `rgb(${channels.map((channel) => parseInt(channel, 16)).join(', ')})`
+}
+
+test('renders Noir syntax in every supported language', async () => {
+  const testInfo = test.info()
+  for (const [name, text] of themeSamples) {
+    await writeFile(join(project, name), text)
+  }
+  const page = await ready(await app.firstWindow())
+  await pickFolder(page)
+  for (const [name, , roles] of themeSamples) {
+    await page
+      .getByRole('complementary')
+      .getByRole('button', { name, exact: true })
+      .click()
+    for (const [token, role] of Object.entries(roles)) {
+      const span = page
+        .locator('.cm-line span')
+        .filter({ hasText: token })
+        .first()
+      await expect(span).toHaveCSS('color', rgb(themes.dark.syntax[role]))
+      if (role === 'invalid')
+        await expect(span).toHaveCSS('text-decoration-style', 'wavy')
+    }
+    if (process.env.NOIR_THEME_SCREENSHOTS === '1') {
+      await page.screenshot({ path: testInfo.outputPath(`dark-${name}.png`) })
+    }
+  }
+})
+
+test('applies theme and typography in a live editor without losing selection or undo', async () => {
+  const testInfo = test.info()
+  const page = await ready(await app.firstWindow())
+  await pickFolder(page)
+  await page.getByRole('button', { name: 'main.ts', exact: true }).click()
+  const editor = page.locator('.cm-editor')
+  const content = page.locator('.cm-content')
+  const scroller = page.locator('.cm-scroller')
+  const line = page.locator('.cm-activeLine')
+  const selection = page.locator('.cm-selectionBackground').first()
+
+  await expect(editor).toHaveCSS(
+    'background-color',
+    rgb(themes.dark.editor.background)
+  )
+  await expect(scroller).toHaveCSS('font-size', '14px')
+  await expect(scroller).toHaveCSS('line-height', '22.4px')
+  await expect(scroller).toHaveCSS('font-weight', '400')
+  await expect(scroller).toHaveCSS('letter-spacing', 'normal')
+  await expect(scroller).toHaveCSS('font-variant-ligatures', 'none')
+  await edit(page, 'const 日本語 = "日本語";')
+  await page.keyboard.press('Home')
+  await expect(page.locator('.cm-cursor-primary')).toHaveCSS(
+    'border-left-width',
+    '2px'
+  )
+  for (let index = 0; index < 9; index++)
+    await page.keyboard.press('Shift+ArrowRight')
+  const selected = 'const 日本語'
+  const selectedText = () =>
+    page.evaluate(() => window.getSelection()?.toString())
+  await expect.poll(selectedText).toBe(selected)
+
+  async function verifySurface(mode: 'dark' | 'light') {
+    const colors = themes[mode].editor
+    await expect(editor).toHaveCSS('background-color', rgb(colors.background))
+    await expect(selection).toHaveCSS('background-color', rgb(colors.selection))
+    await expect
+      .poll(() =>
+        line.evaluate(
+          (node) => getComputedStyle(node, '::before').backgroundColor
+        )
+      )
+      .toBe(rgb(colors['active-line']))
+
+    // Sample blank pixels of the active line and of its selection to verify the paint order.
+    const active = await line.boundingBox()
+    const range = await selection.boundingBox()
+    if (!active || !range) throw new Error('Missing active line or selection')
+    const points = [
+      {
+        x: Math.floor(active.x) + 4,
+        y: Math.floor(active.y + active.height / 2)
+      },
+      { x: Math.floor(range.x) + 2, y: Math.floor(range.y) + 1 }
+    ]
+    const screenshot = await page.screenshot({ scale: 'css' })
+    const pixels = await page.evaluate(
+      async ({ data, points }) => {
+        const image = new Image()
+        image.src = `data:image/png;base64,${data}`
+        await image.decode()
+        const canvas = Object.assign(document.createElement('canvas'), {
+          width: image.width,
+          height: image.height
+        })
+        const context = canvas.getContext('2d')
+        if (!context) throw new Error('Cannot read screenshot pixels')
+        context.drawImage(image, 0, 0)
+        return points.map(({ x, y }) => {
+          const [red, green, blue] = context.getImageData(x, y, 1, 1).data
+          return `rgb(${red}, ${green}, ${blue})`
+        })
+      },
+      { data: screenshot.toString('base64'), points }
+    )
+    expect(pixels).toEqual([rgb(colors['active-line']), rgb(colors.selection)])
+    if (process.env.NOIR_THEME_SCREENSHOTS === '1') {
+      await page.screenshot({
+        path: testInfo.outputPath(`${mode}-selection.png`)
+      })
+    }
+  }
+
+  await verifySurface('dark')
+
+  const another = app.waitForEvent('window')
+  await page.keyboard.press(`${modifier}+Shift+n`)
+  const second = await ready(await another)
+  await second.getByRole('button', { name: 'Settings', exact: true }).click()
+  await second.getByLabel('Theme').selectOption('light')
+  await second.getByLabel('Editor font').fill('Noir Test Missing Font')
+  await second.getByLabel('Font size').fill('18')
+  await second.getByLabel('Line height').fill('2')
+  await second.getByLabel('Font ligatures').check()
+  await second.getByRole('button', { name: 'Apply Settings' }).click()
+  await expect(scroller).toHaveCSS(
+    'font-family',
+    /Noir Test Missing Font.*Noto Sans Mono CJK JP/
+  )
+  await expect(scroller).toHaveCSS('font-size', '18px')
+  await expect(scroller).toHaveCSS('line-height', '36px')
+  await expect(scroller).toHaveCSS(
+    'font-variant-ligatures',
+    'common-ligatures contextual'
+  )
+  await expect(content).toHaveText('const 日本語 = "日本語";')
+  await expect(
+    page.locator('.cm-line span').filter({ hasText: 'const' })
+  ).toHaveCSS('color', rgb(themes.light.syntax.keyword))
+  await expect.poll(selectedText).toBe(selected)
+  await verifySurface('light')
+
+  if (process.env.NOIR_THEME_SCREENSHOTS === '1') {
+    const cdp = await page.context().newCDPSession(page)
+    for (const type of [
+      'protanopia',
+      'deuteranopia',
+      'tritanopia',
+      'achromatopsia'
+    ] as const) {
+      await cdp.send('Emulation.setEmulatedVisionDeficiency', { type })
+      await page.screenshot({ path: testInfo.outputPath(`light-${type}.png`) })
+    }
+    await cdp.send('Emulation.setEmulatedVisionDeficiency', { type: 'none' })
+    await cdp.detach()
+  }
+
+  await page.bringToFront()
+  await page.keyboard.press(`${modifier}+z`)
+  await expect(content).toContainText('export const initial = 1;')
+
+  await page.keyboard.press('End')
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Input.imeSetComposition', {
+    text: 'にほんご',
+    selectionStart: 4,
+    selectionEnd: 4
+  })
+  await expect(content).toContainText('にほんご')
+  await cdp.send('Input.imeSetComposition', {
+    text: '日本語',
+    selectionStart: 3,
+    selectionEnd: 3
+  })
+  await cdp.send('Input.insertText', { text: '日本語' })
+  await expect(content).toContainText('日本語')
+  await expect(content).not.toContainText('にほんご')
+  await cdp.detach()
 })

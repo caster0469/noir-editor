@@ -13,6 +13,8 @@ export const preferencesPatchSchema = z.strictObject({
     .regex(/^[\p{L}\p{N} _-]+$/u)
     .optional(),
   fontSize: z.number().int().min(10).max(32).optional(),
+  lineHeight: z.number().min(1.2).max(2.4).optional(),
+  fontLigatures: z.boolean().optional(),
   tabSize: z.number().int().min(1).max(8).optional(),
   wrap: z.boolean().optional(),
   lineNumbers: z.boolean().optional(),

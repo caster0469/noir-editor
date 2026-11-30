@@ -149,4 +149,5 @@ export function applyPreferences(preferences: Preferences) {
       )
     ])
   }
+  view?.requestMeasure()
 }

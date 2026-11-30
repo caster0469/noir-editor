@@ -1,6 +1,7 @@
 import { app, BrowserWindow, session as electronSession } from 'electron'
 import { join } from 'node:path'
 import type { Project } from '../shared/ipc'
+import { themes } from '../shared/theme'
 import { registerIPC } from './ipc/register'
 import { SettingsService } from './services/settings'
 import { installMenu } from './windows/menu'
@@ -31,7 +32,7 @@ function createWindow(project?: Project) {
     height: 800,
     minWidth: 580,
     minHeight: 400,
-    backgroundColor: '#101010',
+    backgroundColor: themes.dark.ui.background,
     show: false,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),

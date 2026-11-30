@@ -35,6 +35,8 @@
   "light": "Noir Light",
   "language": "言語",
   "font": "エディターフォント",
+  "lineHeight": "行間（倍率）",
+  "fontLigatures": "フォントの合字",
   "fontSize": "文字サイズ",
   "tabSize": "タブ幅",
   "wrap": "行を折り返す",
