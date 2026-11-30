@@ -12,7 +12,12 @@ export function Settings({ preferences }: { preferences: Preferences }) {
     setCurrent((previous) => ({ ...previous, ...properties }))
     setSaved(false)
   }
-  const toggles = ['wrap', 'lineNumbers', 'showDotfiles'] as const
+  const toggles = [
+    'fontLigatures',
+    'wrap',
+    'lineNumbers',
+    'showDotfiles'
+  ] as const
   return (
     <section className="settings-page" aria-label={t('settings')}>
       <form
@@ -76,6 +81,20 @@ export function Settings({ preferences }: { preferences: Preferences }) {
               value={current.fontSize}
               onChange={(event) =>
                 patch({ fontSize: event.target.valueAsNumber })
+              }
+            />
+          </label>
+          <label>
+            {t('lineHeight')}
+            <input
+              required
+              type="number"
+              min={1.2}
+              max={2.4}
+              step="any"
+              value={Number.isNaN(current.lineHeight) ? '' : current.lineHeight}
+              onChange={(event) =>
+                patch({ lineHeight: event.target.valueAsNumber })
               }
             />
           </label>

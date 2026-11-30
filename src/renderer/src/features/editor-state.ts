@@ -7,12 +7,10 @@ import {
 } from '@codemirror/commands'
 import {
   bracketMatching,
-  defaultHighlightStyle,
   foldGutter,
   foldKeymap,
   indentOnInput,
-  indentUnit,
-  syntaxHighlighting
+  indentUnit
 } from '@codemirror/language'
 import {
   highlightSelectionMatches,
@@ -34,65 +32,15 @@ import {
 } from '@codemirror/view'
 import type { Document } from '../../../shared/ipc'
 import type { Preferences } from '../../../shared/settings'
+import { noirHighlighting, noirEditorTheme } from '../theme/editor'
 
 export const preferencesCompartment = new Compartment()
 export const languageCompartment = new Compartment()
 export const phrasesCompartment = new Compartment()
 
-const theme = EditorView.theme({
-  '&': {
-    height: '100%',
-    color: 'var(--text)',
-    backgroundColor: 'var(--background)'
-  },
-  '.cm-scroller': {
-    fontFamily: 'var(--editor-font)',
-    fontSize: 'var(--editor-size)',
-    lineHeight: '1.6'
-  },
-  '.cm-content': { padding: '16px 0', caretColor: 'var(--text)' },
-  '.cm-line': { padding: '0 8px' },
-  '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--text)' },
-  '.cm-gutters': {
-    backgroundColor: 'var(--background)',
-    color: 'var(--muted)',
-    border: 'none'
-  },
-  '.cm-lineNumbers .cm-gutterElement': { paddingLeft: '12px' },
-  '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'var(--surface)' },
-  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection':
-    { backgroundColor: 'var(--selected)' },
-  '.cm-panels': {
-    backgroundColor: 'var(--sidebar)',
-    color: 'var(--text)',
-    borderColor: 'var(--border)'
-  },
-  '.cm-panels input, .cm-panels button': {
-    background: 'var(--surface)',
-    color: 'var(--text)',
-    border: '1px solid var(--border)'
-  },
-  '.cm-panels input[type=checkbox]': { accentColor: 'var(--secondary)' },
-  '.cm-button': { backgroundImage: 'none' },
-  '.cm-searchMatch': {
-    backgroundColor: 'var(--selected)',
-    borderBottom: '1px solid var(--muted)'
-  },
-  '.cm-searchMatch-selected': { outline: '1px solid var(--text)' },
-  '.cm-foldPlaceholder': {
-    color: 'var(--secondary)',
-    background: 'var(--surface)',
-    borderColor: 'var(--border)'
-  },
-  '.cm-tooltip': {
-    color: 'var(--text)',
-    background: 'var(--sidebar)',
-    borderColor: 'var(--border)'
-  }
-})
-
 const shared = [
-  theme,
+  noirEditorTheme,
+  noirHighlighting,
   drawSelection(),
   dropCursor(),
   highlightSpecialChars(),
@@ -107,7 +55,6 @@ const shared = [
   highlightSelectionMatches(),
   rectangularSelection(),
   EditorState.allowMultipleSelections.of(true),
-  syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
   keymap.of([
     indentWithTab,
     ...closeBracketsKeymap,

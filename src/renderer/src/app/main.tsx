@@ -1,4 +1,5 @@
 import { createRoot } from 'react-dom/client'
+import { defaultSettings } from '../../../shared/constants'
 import type { Command } from '../../../shared/ipc'
 import { isMac } from '../components/Welcome'
 import {
@@ -13,6 +14,7 @@ import { currentView } from '../features/editors'
 import { localized } from '../locales'
 import { setSession } from '../stores/session'
 import '../styles/base.css'
+import { applyTheme } from '../theme/css'
 import { App } from './App'
 
 const subscriptions = [
@@ -76,6 +78,7 @@ window.addEventListener(
 
 const container = document.getElementById('root')
 if (!container) throw new Error('Noir root element is missing.')
+applyTheme(document.documentElement, defaultSettings.preferences)
 const root = createRoot(container)
 void localized.then(() => {
   root.render(<App />)

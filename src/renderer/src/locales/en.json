@@ -35,6 +35,8 @@
   "light": "Noir Light",
   "language": "Language",
   "font": "Editor font",
+  "lineHeight": "Line height",
+  "fontLigatures": "Font ligatures",
   "fontSize": "Font size",
   "tabSize": "Tab size",
   "wrap": "Soft wrap",

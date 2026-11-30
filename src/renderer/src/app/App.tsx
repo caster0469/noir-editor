@@ -6,7 +6,6 @@ import {
   Settings2,
   X
 } from 'lucide-react'
-import type { CSSProperties } from 'react'
 import { EditorPane } from '../components/EditorPane'
 import { Explorer } from '../components/Explorer'
 import { IconButton } from '../components/IconButton'
@@ -28,15 +27,7 @@ export function App() {
   const t = locale.t.bind(locale)
 
   return (
-    <div
-      className="app"
-      style={
-        {
-          '--editor-font': `"${preferences.fontFamily}", ui-monospace, "Cascadia Mono", Consolas, monospace`,
-          '--editor-size': `${preferences.fontSize}px`
-        } as CSSProperties
-      }
-    >
+    <div className="app">
       <div className="workbench">
         <nav className="activity" aria-label="Noir">
           <div className="activity-brand" aria-hidden="true">
