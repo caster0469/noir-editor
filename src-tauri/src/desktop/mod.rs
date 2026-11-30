@@ -1,0 +1,76 @@
+mod commands;
+mod menu;
+mod windows;
+
+use crate::settings::{Locale, SettingsStore};
+use tauri::{Manager, RunEvent, WindowEvent};
+use windows::State;
+
+pub fn run() -> tauri::Result<()> {
+    let _ = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::WARN)
+        .try_init();
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(window) = app.webview_windows().into_values().next() {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            } else {
+                let _ = windows::create(app, None);
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            commands::noir,
+            commands::subscribe
+        ])
+        .setup(|app| {
+            let path = app.path().app_config_dir()?.join("settings.json");
+            let old = app.path().config_dir()?;
+            let legacy = [
+                old.join("Noir/settings.json"),
+                old.join("noir-editor/settings.json"),
+            ];
+            let locale = if sys_locale::get_locale().is_some_and(|locale| locale.starts_with("ja"))
+            {
+                Locale::Ja
+            } else {
+                Locale::En
+            };
+            let settings = SettingsStore::load(path, locale, &legacy)?;
+            let locale = settings.current.preferences.locale;
+            app.manage(State::new(settings));
+            menu::install(app.handle(), locale)?;
+            windows::create(app.handle(), None)?;
+            Ok(())
+        })
+        .on_menu_event(menu::handle)
+        .on_window_event(|window, event| match event {
+            WindowEvent::CloseRequested { api, .. } => windows::request_close(window, api),
+            WindowEvent::Destroyed => windows::destroyed(window),
+            _ => {}
+        })
+        .build(tauri::generate_context!())?;
+
+    app.run(|app, event| match event {
+        RunEvent::ExitRequested {
+            api, code: None, ..
+        } => {
+            if !app.webview_windows().is_empty() {
+                api.prevent_exit();
+                windows::request_quit(app);
+            } else if cfg!(target_os = "macos") && !windows::quitting(app) {
+                api.prevent_exit();
+            }
+        }
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen {
+            has_visible_windows: false,
+            ..
+        } => {
+            let _ = windows::create(app, None);
+        }
+        _ => {}
+    });
+    Ok(())
+}

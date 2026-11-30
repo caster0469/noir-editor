@@ -4,7 +4,7 @@
 | ---------- | ------------------------------------------------------------------- |
 | v0.1       | Editor Foundation。エクスプローラー、編集、保存、ウィンドウ、設定。 |
 | v0.2       | 実行管理と統合ターミナル。                                          |
-| v0.3       | Chromium Web プレビュー。                                           |
+| v0.3       | 外部ブラウザでの Web プレビュー、独立 Chromium の検討。             |
 | v0.4       | 環境管理とパッケージ操作。                                          |
 | v0.5       | LSP、Git、IDE 機能。                                                |
 | v0.6       | カスタマイズ、ローカライズ拡充。                                    |
@@ -15,8 +15,8 @@
 ## v0.2 以降の構想
 
 - **Run Manager** は `package.json`、`packageManager` とロックファイルをもとに npm、pnpm、Yarn、Bun やフレームワークを検出する。コマンドを提案して確認を求め、Run、Stop、Restart、Build、Test、実行ログ、環境変数と OS ごとのプロセスツリー終了を扱う。想定するプロジェクトは静的 HTML/CSS/JS、React/Vite、Next.js、Vue、Svelte、Astro、Electron、Tauri、Node.js、Express、Cloudflare Workers、カスタムコマンド。
-- **Integrated Terminal** は xterm.js、node-pty、OS 標準シェルを利用し、複数セッション、分割、ANSI 色、日本語入力、終了時のプロセス管理を扱う。
-- **Web Preview** は WebContentsView と専用セッションでエディターから隔離し、Node.js とエディターの Preload API を公開しない。HMR、静的サイトの再読み込み、デスクトップ・タブレット・モバイルと任意サイズのビューポート、DevTools、コンソール、戻る・進む・更新、外部ブラウザ表示、スクリーンショット、別ウィンドウを予定する。Electron アプリは独立したプロセスとして実行する。
+- **Integrated Terminal** は xterm.js、Rust の portable-pty、OS 標準シェルを利用し、複数セッション、分割、ANSI 色、日本語入力、終了時のプロセス管理を扱う。
+- **Web Preview** は利用者が選んだインストール済みブラウザーまたは既定のブラウザーで、ローカルの開発サーバーを開く方式から始める。独立した Chromium のプレビューは必要時だけ起動し、プロセスとデータの分離、終了時の解放、レスポンシブ表示、DevTools、HMR を検討する。OS 標準 WebView を使う場合は描画エンジンを明示する。Electron 製プロジェクトは独立したアプリケーションとして実行する。
 - **Environment Manager** は Node.js、npm、pnpm、Yarn、Bun、Git、Python、Rust、Docker の有無とバージョンを検出し、公式の導入方法を案内する。無断でランタイムをインストールしたりシステムを変更したりしない。
 - **Package Manager** はパッケージ検索、依存関係一覧、バージョン指定、インストール、更新、削除、開発依存関係と npm scripts の操作を予定する。
 - **Git** は Git CLI を通じて status、diff、stage / unstage、commit、push / pull / fetch、branch、clone、履歴、stash を扱う。

@@ -1,0 +1,12 @@
+mod error;
+mod files;
+mod scope;
+mod settings;
+mod text;
+mod watcher;
+
+mod desktop;
+pub use desktop::run;
+
+#[cfg(test)]
+mod tests;

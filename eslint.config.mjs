@@ -3,7 +3,16 @@ import hooks from 'eslint-plugin-react-hooks'
 import tseslint from 'typescript-eslint'
 
 export default tseslint.config(
-  { ignores: ['out/**', 'dist/**', 'test-results/**', 'playwright-report/**'] },
+  {
+    ignores: [
+      'out/**',
+      'dist/**',
+      'test-results/**',
+      'playwright-report/**',
+      'src-tauri/target/**',
+      'src-tauri/gen/**'
+    ]
+  },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
