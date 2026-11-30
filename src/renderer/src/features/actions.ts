@@ -1,3 +1,4 @@
+import { noir } from '../services/platform'
 import { redo, undo } from '@codemirror/commands'
 import { openSearchPanel } from '@codemirror/search'
 import type { Command, Document, Entry, Project } from '../../../shared/ipc'
@@ -53,7 +54,7 @@ export async function applySettings(settings: Settings) {
 }
 
 export async function updateSettings(patch: Partial<Preferences>) {
-  await applySettings(await unwrap(window.noir.settings(patch)))
+  await applySettings(await unwrap(noir.settings(patch)))
 }
 
 export async function loadDirectory(path: string) {
@@ -67,7 +68,7 @@ export async function loadDirectory(path: string) {
     }
   }))
   try {
-    const entries = await unwrap(window.noir.list(path))
+    const entries = await unwrap(noir.list(path))
     setSession(({ directories }) => ({
       directories: { ...directories, [path]: { entries } }
     }))
@@ -100,7 +101,7 @@ async function syncWatch() {
     : []
   if (tabs.length > 1000) return
   await unwrap(
-    window.noir.watch({ directories, files: tabs.map((tab) => tab.file.path) })
+    noir.watch({ directories, files: tabs.map((tab) => tab.file.path) })
   )
 }
 
@@ -161,13 +162,13 @@ export async function openPath(path: string) {
   const tab = session().tabs.find((entry) => entry.file.path === path)
   if (tab) activate(tab.id)
   else {
-    addTab(await unwrap(window.noir.read(path)))
+    addTab(await unwrap(noir.read(path)))
     await syncWatch()
   }
 }
 
 async function pickFile() {
-  const file = await unwrap(window.noir.openFile(undefined))
+  const file = await unwrap(noir.openFile(undefined))
   if (file) {
     addTab(file)
     await syncWatch()
@@ -175,13 +176,13 @@ async function pickFile() {
 }
 
 export async function openRecent(path: string) {
-  await unwrap(window.noir.openRecent(path))
-  await setProject(await unwrap(window.noir.project(undefined)))
+  await unwrap(noir.openRecent(path))
+  await setProject(await unwrap(noir.project(undefined)))
 }
 
 export async function setup() {
-  await applySettings(await unwrap(window.noir.bootstrap(undefined)))
-  await setProject(await unwrap(window.noir.project(undefined)))
+  await applySettings(await unwrap(noir.bootstrap(undefined)))
+  await setProject(await unwrap(noir.project(undefined)))
   setSession({ ready: true })
 }
 
@@ -195,14 +196,14 @@ async function saveTab(id: number, copy = false) {
   try {
     saved = copy
       ? await unwrap(
-          window.noir.saveAs({
+          noir.saveAs({
             path: tab.file.path,
             content,
             openPaths: session().tabs.map((entry) => entry.file.path)
           })
         )
       : await unwrap(
-          window.noir.save({
+          noir.save({
             path: tab.file.path,
             content,
             revision: tab.file.revision
@@ -258,7 +259,7 @@ async function confirmClose(tabs: Tab[]) {
     edited.length === 1
       ? (edited[0]?.file.name ?? '')
       : locale.t('saveCount', { count: edited.length })
-  const choice = await unwrap(window.noir.confirmUnsaved(title.slice(0, 512)))
+  const choice = await unwrap(noir.confirmUnsaved(title.slice(0, 512)))
   if (choice === 'save') {
     await saveAll(edited)
     return edited.every(
@@ -294,7 +295,7 @@ export function decideWindowClose(id: number) {
     try {
       close = await confirmClose(session().tabs)
     } finally {
-      await unwrap(window.noir.closeDecision({ id, close }))
+      await unwrap(noir.closeDecision({ id, close }))
     }
   })
 }
@@ -304,7 +305,7 @@ export async function reloadTab(id: number, ask: boolean) {
   if (!tab) return
   if (tab.dirty && (!ask || !window.confirm(locale.t('reloadConfirm')))) return
   const before = getState(id)?.doc
-  const changed = await unwrap(window.noir.read(tab.file.path))
+  const changed = await unwrap(noir.read(tab.file.path))
   if (getState(id)?.doc !== before) {
     patchTab(id, (current) => ({ ...current, status: 'changed' }))
     return
@@ -332,7 +333,7 @@ export async function fileChanges(paths: string[]) {
   await Promise.all(directories.map(loadDirectory))
   for (const tab of tabs.filter((entry) => affected(entry.file.path))) {
     try {
-      const disk = await unwrap(window.noir.read(tab.file.path))
+      const disk = await unwrap(noir.read(tab.file.path))
       const current = session().tabs.find(({ id }) => id === tab.id)
       if (!current) continue
       if (disk.revision === current.file.revision) {
@@ -363,7 +364,7 @@ export async function createEntry(
   name: string,
   kind: 'file' | 'directory'
 ) {
-  const entry = await unwrap(window.noir.create({ parent, name, kind }))
+  const entry = await unwrap(noir.create({ parent, name, kind }))
   const { project, expanded } = session()
   if (parent !== project?.path && !expanded.includes(parent))
     await toggleFolder(parent)
@@ -372,7 +373,7 @@ export async function createEntry(
 }
 
 export async function renameEntry(entry: Entry, parent: string, name: string) {
-  const moved = await unwrap(window.noir.rename({ path: entry.path, name }))
+  const moved = await unwrap(noir.rename({ path: entry.path, name }))
   if (entry.path === moved.path) return
   const move = (path: string) =>
     within(entry.path, path) ? moved.path + path.slice(entry.path.length) : path
@@ -410,7 +411,7 @@ export async function trashEntry(entry: Entry, parent: string) {
   )
   if (!(await confirmClose(affected))) return
   const versions = new Map(affected.map(({ id }) => [id, getState(id)?.doc]))
-  if (!(await unwrap(window.noir.trash(entry.path)))) return
+  if (!(await unwrap(noir.trash(entry.path)))) return
   const discarded = affected.filter(
     ({ id }) => versions.get(id) === getState(id)?.doc
   )
@@ -434,10 +435,10 @@ export async function execute(command: Command) {
     case 'openFile':
       return pickFile()
     case 'openFolder':
-      await unwrap(window.noir.openFolder(undefined))
-      return setProject(await unwrap(window.noir.project(undefined)))
+      await unwrap(noir.openFolder(undefined))
+      return setProject(await unwrap(noir.project(undefined)))
     case 'newWindow':
-      return unwrap(window.noir.newWindow(undefined))
+      return unwrap(noir.newWindow(undefined))
     case 'toggleSidebar':
       return setSession({ sidebar: !sidebar })
     case 'preferences':

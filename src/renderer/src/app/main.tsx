@@ -1,3 +1,4 @@
+import { noir } from '../services/platform'
 import { createRoot } from 'react-dom/client'
 import { defaultSettings } from '../../../shared/constants'
 import type { Command } from '../../../shared/ipc'
@@ -17,18 +18,15 @@ import '../styles/base.css'
 import { applyTheme } from '../theme/css'
 import { App } from './App'
 
-const subscriptions = [
-  window.noir.on('settingsChanged', (settings) => {
+const subscriptions = Promise.all([
+  noir.on('settingsChanged', (settings) => {
     void applySettings(settings)
   }),
-  window.noir.on(
-    'filesChanged',
-    (paths) => void run(() => fileChanges(paths), false)
-  ),
-  window.noir.on('watchFailed', (error) => setSession({ error })),
-  window.noir.on('command', (command) => void run(() => execute(command))),
-  window.noir.on('closeRequested', (id) => void decideWindowClose(id))
-]
+  noir.on('filesChanged', (paths) => void run(() => fileChanges(paths), false)),
+  noir.on('watchFailed', (error) => setSession({ error })),
+  noir.on('command', (command) => void run(() => execute(command))),
+  noir.on('closeRequested', (id) => void decideWindowClose(id))
+])
 
 const common: Record<string, Command> = {
   o: 'openFile',
@@ -70,7 +68,11 @@ document.addEventListener('keydown', keydown, true)
 window.addEventListener(
   'beforeunload',
   () => {
-    for (const unsubscribe of subscriptions) unsubscribe()
+    void subscriptions
+      .then((listeners) => {
+        for (const unsubscribe of listeners) unsubscribe()
+      })
+      .catch(() => undefined)
     document.removeEventListener('keydown', keydown, true)
   },
   { once: true }
@@ -82,5 +84,8 @@ applyTheme(document.documentElement, defaultSettings.preferences)
 const root = createRoot(container)
 void localized.then(() => {
   root.render(<App />)
-  return run(setup)
+  return run(async () => {
+    await subscriptions
+    await setup()
+  })
 })

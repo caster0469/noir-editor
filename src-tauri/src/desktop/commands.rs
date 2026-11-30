@@ -1,0 +1,496 @@
+use super::{
+    menu,
+    windows::{self, Notification, Session, State, lock},
+};
+use crate::{
+    error::{Error, Result},
+    files::{self, Kind, Project},
+    scope::picked,
+    settings::{Locale, Patch, Settings},
+    text::Text,
+    watcher::WorkspaceWatcher,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, to_value};
+use std::path::{Path, PathBuf};
+use tauri::{AppHandle, Manager, WebviewWindow, ipc::Channel};
+use tauri_plugin_dialog::{
+    DialogExt, MessageDialogButtons as Buttons, MessageDialogKind, MessageDialogResult as Answer,
+};
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "operation",
+    content = "input",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
+pub enum Request {
+    Bootstrap,
+    Project,
+    OpenFolder,
+    OpenRecent(PathBuf),
+    OpenFile,
+    List(PathBuf),
+    Read(PathBuf),
+    Save(Save),
+    SaveAs(SaveAs),
+    Create(Create),
+    Rename(Rename),
+    Trash(PathBuf),
+    Watch(Watch),
+    Settings(Patch),
+    NewWindow,
+    CloseDecision(Close),
+    ConfirmUnsaved(String),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Save {
+    path: PathBuf,
+    content: Text,
+    revision: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SaveAs {
+    path: PathBuf,
+    content: Text,
+    open_paths: Vec<PathBuf>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Create {
+    parent: PathBuf,
+    name: String,
+    kind: Kind,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rename {
+    path: PathBuf,
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Watch {
+    directories: Vec<PathBuf>,
+    files: Vec<PathBuf>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Close {
+    id: u64,
+    close: bool,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum Response {
+    Scalar { ok: bool, value: Value },
+    Failure { ok: bool, error: Error },
+}
+
+#[tauri::command]
+pub async fn noir(window: WebviewWindow, request: Value) -> Response {
+    match tauri::async_runtime::spawn_blocking(move || {
+        let app = window.app_handle();
+        let state = app.state::<State>();
+        let session = windows::verified_session(&window)?;
+        let request = serde_json::from_value(request).map_err(|_| Error::Invalid)?;
+        dispatch(&window, &state, &session, request)
+    })
+    .await
+    {
+        Ok(Ok(value)) => Response::Scalar { ok: true, value },
+        Ok(Err(error)) => Response::Failure { ok: false, error },
+        Err(_) => Response::Failure {
+            ok: false,
+            error: Error::Io,
+        },
+    }
+}
+
+#[tauri::command]
+pub async fn subscribe(window: WebviewWindow, events: Channel<Notification>) -> Result<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = windows::verified_session(&window)?;
+        *lock(&session.events)? = Some(events);
+        Ok(())
+    })
+    .await
+    .map_err(|_| Error::Io)?
+}
+
+fn json(value: impl Serialize) -> Result<Value> {
+    to_value(value).map_err(|_| Error::Io)
+}
+
+fn publish(app: &AppHandle, value: Settings, previous: Locale) -> Result<Value> {
+    let snapshot = value.clone();
+    let owner = app.clone();
+    app.run_on_main_thread(move || windows::settings_changed(&owner, &snapshot, previous))
+        .map_err(|_| Error::Io)?;
+    json(value)
+}
+
+fn dispatch(
+    window: &WebviewWindow,
+    state: &State,
+    session: &Session,
+    request: Request,
+) -> Result<Value> {
+    let app = window.app_handle();
+    match request {
+        Request::Bootstrap => {
+            session.ready()?;
+            json(&lock(&state.settings)?.current)
+        }
+        Request::Project => {
+            let project = lock(&session.files)?.root.as_ref().map(|path| Project {
+                path: path.clone(),
+                name: path
+                    .file_name()
+                    .unwrap_or(path.as_os_str())
+                    .to_string_lossy()
+                    .into_owned(),
+            });
+            json(project)
+        }
+        Request::OpenFolder => {
+            let _dialog = lock(&session.dialog)?;
+            let locale = locale(state)?;
+            let selection = app
+                .dialog()
+                .file()
+                .set_parent(window)
+                .set_title(menu::label(locale, "openFolder"))
+                .blocking_pick_folder();
+            let Some(selected) = selection else {
+                return json(());
+            };
+            open_project(
+                window,
+                state,
+                session,
+                &selected.into_path().map_err(|_| Error::Invalid)?,
+                false,
+            )
+        }
+        Request::OpenRecent(path) => {
+            if !lock(&state.settings)?
+                .current
+                .recent
+                .iter()
+                .any(|recent| recent.path.as_os_str() == path.as_os_str())
+            {
+                return Err(Error::Outside);
+            }
+            open_project(window, state, session, &path, true)
+        }
+        Request::OpenFile => {
+            let _dialog = lock(&session.dialog)?;
+            let locale = locale(state)?;
+            let selection = app
+                .dialog()
+                .file()
+                .set_parent(window)
+                .set_title(menu::label(locale, "openFile"))
+                .blocking_pick_file();
+            let Some(selected) = selection else {
+                return json(());
+            };
+            session.live()?;
+            let path = selected.into_path().map_err(|_| Error::Invalid)?;
+            json(files::open(&mut *lock(&session.files)?, &path)?)
+        }
+        Request::List(path) => json(files::list(&*lock(&session.files)?, &path)?),
+        Request::Read(path) => json(files::read(&*lock(&session.files)?, &path)?),
+        Request::Save(input) => {
+            let _mutation = lock(&state.mutations)?;
+            session.live()?;
+            json(files::save(
+                &*lock(&session.files)?,
+                &input.path,
+                &input.content,
+                &input.revision,
+            )?)
+        }
+        Request::SaveAs(input) => save_as(window, state, session, input),
+        Request::Create(input) => {
+            let _mutation = lock(&state.mutations)?;
+            session.live()?;
+            json(files::create(
+                &*lock(&session.files)?,
+                &input.parent,
+                input.name,
+                input.kind,
+            )?)
+        }
+        Request::Rename(input) => {
+            let _mutation = lock(&state.mutations)?;
+            session.live()?;
+            json(files::rename(
+                &mut *lock(&session.files)?,
+                &input.path,
+                input.name,
+            )?)
+        }
+        Request::Trash(path) => {
+            let _dialog = lock(&session.dialog)?;
+            files::mutable(&*lock(&session.files)?, &path)?;
+            let locale = locale(state)?;
+            let title = menu::text(locale, "Move to Trash", "ゴミ箱に移動");
+            let question = menu::text(
+                locale,
+                "Move this item to the Trash?",
+                "この項目をゴミ箱に移動しますか？",
+            );
+            if !confirm(window, locale, question, title, &path) {
+                return json(false);
+            }
+            let _mutation = lock(&state.mutations)?;
+            session.live()?;
+            files::mutable(&*lock(&session.files)?, &path)?;
+            trash::delete(path).map_err(|_| Error::Io)?;
+            json(true)
+        }
+        Request::Watch(input) => {
+            let mut watcher = lock(&session.watcher)?;
+            if watcher.is_none() {
+                let app = window.app_handle().clone();
+                let report = app.clone();
+                let label = window.label().to_owned();
+                let error_label = label.clone();
+                *watcher = Some(WorkspaceWatcher::new(
+                    move |paths| {
+                        let _ = windows::emit(&app, &label, Notification::FilesChanged(paths));
+                    },
+                    move || {
+                        let _ = windows::emit(
+                            &report,
+                            &error_label,
+                            Notification::WatchFailed(Error::Io),
+                        );
+                    },
+                )?);
+            }
+            watcher.as_mut().ok_or(Error::Io)?.update(
+                &*lock(&session.files)?,
+                input.directories,
+                input.files,
+            )?;
+            json(())
+        }
+        Request::Settings(patch) => {
+            let mut settings = lock(&state.settings)?;
+            let previous = settings.current.preferences.locale;
+            publish(app, settings.update(patch)?, previous)
+        }
+        Request::NewWindow => {
+            windows::create(app, None)?;
+            json(())
+        }
+        Request::CloseDecision(input) => {
+            windows::close_decision(window, session, input.id, input.close)?;
+            json(())
+        }
+        Request::ConfirmUnsaved(detail) => {
+            if detail.encode_utf16().count() > 512 {
+                return Err(Error::Invalid);
+            }
+            let _dialog = lock(&session.dialog)?;
+            let locale = locale(state)?;
+            let question = menu::text(
+                locale,
+                "Save changes before closing?",
+                "閉じる前に変更を保存しますか？",
+            );
+            let save = menu::label(locale, "save");
+            let discard = menu::text(locale, "Discard", "破棄");
+            let cancel = menu::text(locale, "Cancel", "キャンセル");
+            let answer = message(
+                window,
+                question,
+                &detail,
+                Buttons::YesNoCancelCustom(save.into(), discard.into(), cancel.into()),
+            );
+            json(match answer {
+                Answer::Yes => "save",
+                Answer::No => "discard",
+                Answer::Custom(label) if label == save => "save",
+                Answer::Custom(label) if label == discard => "discard",
+                _ => "cancel",
+            })
+        }
+    }
+}
+
+fn locale(state: &State) -> Result<Locale> {
+    Ok(lock(&state.settings)?.current.preferences.locale)
+}
+
+fn open_project(
+    window: &WebviewWindow,
+    state: &State,
+    session: &Session,
+    path: &Path,
+    recent: bool,
+) -> Result<Value> {
+    let project = Project::from_path(picked(path, false)?)?;
+    if recent && project.path.as_os_str() != path.as_os_str() {
+        return Err(Error::Outside);
+    }
+    session.live()?;
+    let mut scope = lock(&session.files)?;
+    let separate = scope
+        .root
+        .as_ref()
+        .is_some_and(|current| current != &project.path);
+    if !separate {
+        scope.root = Some(project.path.clone());
+    }
+    drop(scope);
+    if separate {
+        windows::create(window.app_handle(), Some(project.path.clone()))?;
+    }
+    let mut settings = lock(&state.settings)?;
+    let previous = settings.current.preferences.locale;
+    if let Err(error) = settings
+        .remember(project.clone())
+        .and_then(|value| publish(window.app_handle(), value, previous))
+    {
+        tracing::warn!(%error, "Could not update recent projects");
+    }
+    json(project)
+}
+
+fn save_as(
+    window: &WebviewWindow,
+    state: &State,
+    session: &Session,
+    input: SaveAs,
+) -> Result<Value> {
+    if input.open_paths.len() > 1000 {
+        return Err(Error::Invalid);
+    }
+    lock(&session.files)?.verify(&input.path, false, true)?;
+    let _dialog = lock(&session.dialog)?;
+    let locale = locale(state)?;
+    let path = input.path;
+    let suggested = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or(Error::Invalid)?;
+    let selection = window
+        .app_handle()
+        .dialog()
+        .file()
+        .set_parent(window)
+        .set_title(menu::label(locale, "saveAs"))
+        .set_directory(path.parent().ok_or(Error::Invalid)?)
+        .set_file_name(suggested)
+        .blocking_save_file();
+    let Some(selected) = selection else {
+        return json(());
+    };
+    let selected = selected.into_path().map_err(|_| Error::Invalid)?;
+    let (target, revision) = files::target_info(&selected)?;
+    if input.open_paths.iter().any(|path| {
+        path == &target
+            || cfg!(any(target_os = "windows", target_os = "macos"))
+                && path.to_string_lossy().to_lowercase() == target.to_string_lossy().to_lowercase()
+    }) {
+        return Err(Error::OpenTarget);
+    }
+    if revision.is_some()
+        && !confirm(
+            window,
+            locale,
+            menu::text(
+                locale,
+                "Replace the existing file?",
+                "既存のファイルを置き換えますか？",
+            ),
+            menu::text(locale, "Replace File", "ファイルを置き換える"),
+            &target,
+        )
+    {
+        return json(());
+    }
+    let _mutation = lock(&state.mutations)?;
+    session.live()?;
+    json(files::save_picked(
+        &mut *lock(&session.files)?,
+        &target,
+        &input.content,
+        revision.as_deref(),
+    )?)
+}
+
+fn message(window: &WebviewWindow, question: &str, detail: &str, buttons: Buttons) -> Answer {
+    window
+        .app_handle()
+        .dialog()
+        .message(format!("{question}\n\n{detail}"))
+        .title("Noir")
+        .parent(window)
+        .kind(MessageDialogKind::Warning)
+        .buttons(buttons)
+        .blocking_show_with_result()
+}
+
+fn confirm(
+    window: &WebviewWindow,
+    locale: Locale,
+    question: &str,
+    action: &str,
+    path: &Path,
+) -> bool {
+    let detail = path
+        .file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy();
+    let cancel = menu::text(locale, "Cancel", "キャンセル");
+    match message(
+        window,
+        question,
+        &detail,
+        Buttons::OkCancelCustom(action.into(), cancel.into()),
+    ) {
+        Answer::Ok => true,
+        Answer::Custom(label) => label == action,
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_unknown_operations_fields_and_mismatched_types() {
+        for request in [
+            r#"{"operation":"shell","input":"run"}"#,
+            r#"{"operation":"read","input":5}"#,
+            r#"{"operation":"create","input":{"parent":"/demo","name":"item","kind":"file","window":"editor-2"}}"#,
+            r#"{"operation":"watch","input":{"directories":[],"files":[],"recursive":true}}"#,
+            r#"{"operation":"closeDecision","input":{"id":-1,"close":true}}"#,
+        ] {
+            assert!(
+                serde_json::from_str::<Request>(request).is_err(),
+                "{request}"
+            );
+        }
+        assert!(matches!(
+            serde_json::from_str::<Request>(r#"{"operation":"bootstrap"}"#),
+            Ok(Request::Bootstrap)
+        ));
+    }
+}

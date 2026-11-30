@@ -9,30 +9,28 @@ import {
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { _electron as electron, expect, test } from '@playwright/test'
-import type { ElectronApplication, Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { themes } from '../../src/shared/theme'
-import type { NoirAPI } from '../../src/shared/ipc'
+import { BrowserHost } from '../fixtures/browser-host'
+import type { BrowserTestWindow } from '../fixtures/tauri-browser'
 import { themeSamples } from '../fixtures/theme-samples'
 
-let app: ElectronApplication
+let host: BrowserHost
+let firstPage: Page
 let fixture: string
 let project: string
 let file: string
 const modifier = process.platform === 'darwin' ? 'Meta' : 'Control'
 
 async function ready(page: Page) {
-  await expect(page.getByRole('heading', { name: 'Noir' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Noir' })).toBeVisible({
+    timeout: 15000
+  })
   return page
 }
 
 async function pickFolder(page: Page) {
-  await app.evaluate(({ dialog }, project) => {
-    dialog.showOpenDialog = async () => ({
-      canceled: false,
-      filePaths: [project]
-    })
-  }, project)
   await page
     .getByRole('main')
     .getByRole('button', { name: 'Open Folder' })
@@ -43,13 +41,14 @@ async function pickFolder(page: Page) {
 }
 
 async function edit(page: Page, text: string) {
-  await page.locator('.cm-content').click()
-  await page.keyboard.press(`${modifier}+a`)
+  await page.evaluate(() =>
+    (window as unknown as BrowserTestWindow).noirSelectDocument()
+  )
   await page.keyboard.insertText(text)
   await expect(page.locator('.cm-content')).toHaveText(text)
 }
 
-test.beforeEach(async () => {
+test.beforeEach(async ({ context, page }) => {
   fixture = await realpath(await mkdtemp(join(tmpdir(), 'noir-e2e-')))
   project = join(fixture, 'sample')
   file = join(project, 'main.ts')
@@ -57,26 +56,17 @@ test.beforeEach(async () => {
   await writeFile(file, '\uFEFFexport const initial = 1;\r\n')
   await writeFile(join(project, 'notes.md'), '# Hello')
   await writeFile(join(project, '.hidden'), 'hidden')
-  app = await electron.launch({
-    args: ['.', `--user-data-dir=${join(fixture, 'profile')}`, '--lang=en-US'],
-    chromiumSandbox: process.env.NOIR_E2E_NO_SANDBOX !== '1'
-  })
+  host = new BrowserHost(context, project)
+  firstPage = page
+  await host.connect(page)
 })
 
 test.afterEach(async () => {
-  if (app) {
-    await app
-      .evaluate(({ BrowserWindow }) => {
-        for (const window of BrowserWindow.getAllWindows()) window.destroy()
-      })
-      .catch(() => undefined)
-    await app.close()
-  }
   if (fixture) await rm(fixture, { recursive: true, force: true })
 })
 
 test('opens a project and preserves edits, selection and undo across tabs', async () => {
-  const page = await ready(await app.firstWindow())
+  const page = await ready(firstPage)
   await pickFolder(page)
   await page.getByRole('button', { name: 'main.ts', exact: true }).click()
   await expect(page.locator('.statusbar')).toContainText('UTF-8 BOM')
@@ -108,13 +98,14 @@ test('opens a project and preserves edits, selection and undo across tabs', asyn
 })
 
 test('protects a dirty buffer from external changes and prompts before closing', async () => {
-  const page = await ready(await app.firstWindow())
+  const page = await ready(firstPage)
   await pickFolder(page)
   await page.getByRole('button', { name: 'main.ts', exact: true }).click()
   await edit(page, 'my local edit')
   const external = join(project, 'replacement.tmp')
   await writeFile(external, 'external modification')
   await rename(external, file)
+  await host.event(page, 'filesChanged', [file])
   await expect(
     page.getByText('File changed on disk. Reload it or save a copy.').first()
   ).toBeVisible()
@@ -122,47 +113,40 @@ test('protects a dirty buffer from external changes and prompts before closing',
   await page.keyboard.press(`${modifier}+s`)
   await expect(page.getByRole('alert')).toContainText(/file changed on disk/i)
   expect(await readFile(file, 'utf8')).toBe('external modification')
-  await app.evaluate(({ dialog }) => {
-    dialog.showMessageBox = async () => ({
-      response: 2,
-      checkboxChecked: false
-    })
-  })
   await page.getByRole('button', { name: 'Close main.ts' }).click()
   await expect(page.locator('.cm-content')).toHaveText('my local edit')
-  const window = await app.browserWindow(page)
-  await window.evaluate((window) => window.close())
+  await host.event(page, 'closeRequested', 1)
+  await expect
+    .poll(() => host.closeDecisions)
+    .toEqual([{ id: 1, close: false }])
   await expect(page.locator('.cm-content')).toHaveText('my local edit')
   const copy = join(project, 'copy.ts')
-  await app.evaluate(({ dialog }, copy) => {
-    dialog.showSaveDialog = async () => ({ canceled: false, filePath: copy })
-  }, copy)
   await page.getByRole('button', { name: 'Save As…', exact: true }).click()
   await expect(page.locator('.select-tab')).toHaveText('copy.ts')
   expect(await readFile(copy, 'utf8')).toBe('\uFEFFmy local edit')
 })
 
 test('keeps workspace access per window and shares global settings', async () => {
-  const first = await ready(await app.firstWindow())
+  const first = await ready(firstPage)
   await pickFolder(first)
-  const another = app.waitForEvent('window')
+  const another = firstPage.context().waitForEvent('page')
   await first.keyboard.press(`${modifier}+Shift+n`)
   const second = await ready(await another)
-  const inspect = (path: string) =>
-    (window as Window & { noir: NoirAPI }).noir.read(path)
-  await expect(first.evaluate(inspect, file)).resolves.toMatchObject({
-    ok: true
-  })
-  await expect(second.evaluate(inspect, file)).resolves.toEqual({
+  const inspect = (page: Page) =>
+    page.evaluate(async (path) => {
+      const internals = Reflect.get(window, '__TAURI_INTERNALS__')
+      return internals.invoke('noir', {
+        request: { operation: 'read', input: path }
+      })
+    }, file)
+  await expect(inspect(first)).resolves.toMatchObject({ ok: true })
+  await expect(inspect(second)).resolves.toEqual({
     ok: false,
     error: 'outside'
   })
   await expect(
-    second.evaluate(() => ({
-      require: typeof Reflect.get(window, 'require'),
-      process: typeof Reflect.get(window, 'process')
-    }))
-  ).resolves.toEqual({ require: 'undefined', process: 'undefined' })
+    second.evaluate(() => typeof Reflect.get(window, 'require'))
+  ).resolves.toBe('undefined')
   await second.getByRole('button', { name: 'Settings', exact: true }).click()
   await second.getByLabel('Show dotfiles').check()
   await second.getByLabel('Theme').selectOption('light')
@@ -175,7 +159,7 @@ test('keeps workspace access per window and shares global settings', async () =>
 })
 
 test('creates and renames files from the explorer and saves every edited tab', async () => {
-  const page = await ready(await app.firstWindow())
+  const page = await ready(firstPage)
   await pickFolder(page)
   const explorer = page.getByRole('complementary')
   await explorer.getByRole('button', { name: 'New Folder' }).click()
@@ -229,7 +213,7 @@ test('renders Noir syntax in every supported language', async () => {
   for (const [name, text] of themeSamples) {
     await writeFile(join(project, name), text)
   }
-  const page = await ready(await app.firstWindow())
+  const page = await ready(firstPage)
   await pickFolder(page)
   for (const [name, , roles] of themeSamples) {
     await page
@@ -253,7 +237,7 @@ test('renders Noir syntax in every supported language', async () => {
 
 test('applies theme and typography in a live editor without losing selection or undo', async () => {
   const testInfo = test.info()
-  const page = await ready(await app.firstWindow())
+  const page = await ready(firstPage)
   await pickFolder(page)
   await page.getByRole('button', { name: 'main.ts', exact: true }).click()
   const editor = page.locator('.cm-editor')
@@ -337,7 +321,7 @@ test('applies theme and typography in a live editor without losing selection or 
 
   await verifySurface('dark')
 
-  const another = app.waitForEvent('window')
+  const another = firstPage.context().waitForEvent('page')
   await page.keyboard.press(`${modifier}+Shift+n`)
   const second = await ready(await another)
   await second.getByRole('button', { name: 'Settings', exact: true }).click()

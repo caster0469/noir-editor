@@ -3,3 +3,6 @@ out
 dist
 test-results
 playwright-report
+
+src-tauri/target
+src-tauri/gen

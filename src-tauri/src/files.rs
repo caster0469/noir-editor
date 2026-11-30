@@ -1,0 +1,406 @@
+use crate::{
+    error::{Error, Result},
+    scope::{Scope, is_link, picked, validate_name, verify_chain},
+    text::{self, MAX_BYTES, Text},
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::{self, File, Metadata, OpenOptions, Permissions},
+    io::{Read, Write},
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Project {
+    pub path: PathBuf,
+    pub name: String,
+}
+
+impl Project {
+    pub fn from_path(path: PathBuf) -> Result<Self> {
+        if !fs::symlink_metadata(&path)?.is_dir() {
+            return Err(Error::Invalid);
+        }
+        Ok(Self {
+            name: name(&path)?,
+            path,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    File,
+    Directory,
+    Link,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Entry {
+    pub path: PathBuf,
+    pub name: String,
+    pub kind: Kind,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Document {
+    pub path: PathBuf,
+    pub name: String,
+    pub revision: String,
+    #[serde(flatten)]
+    content: Text,
+}
+
+fn name(path: &Path) -> Result<String> {
+    path.file_name()
+        .unwrap_or(path.as_os_str())
+        .to_str()
+        .map(str::to_owned)
+        .ok_or(Error::Unsupported)
+}
+
+impl Document {
+    fn new(path: &Path, bytes: &[u8]) -> Result<Self> {
+        Ok(Self {
+            path: path.to_owned(),
+            name: name(path)?,
+            revision: text::revision(bytes),
+            content: text::decode(bytes)?,
+        })
+    }
+}
+
+pub fn temporary(name: &str) -> bool {
+    name.starts_with(".noir-") && name.ends_with(".tmp")
+}
+
+fn kind(metadata: &Metadata) -> Result<Kind> {
+    if is_link(metadata) {
+        Ok(Kind::Link)
+    } else if metadata.is_dir() {
+        Ok(Kind::Directory)
+    } else if metadata.is_file() {
+        Ok(Kind::File)
+    } else {
+        Err(Error::Unsupported)
+    }
+}
+
+pub fn list(scope: &Scope, path: &Path) -> Result<Vec<Entry>> {
+    scope.verify(path, true, false)?;
+    let mut entries = Vec::new();
+    for entry in fs::read_dir(path)? {
+        let entry = entry?;
+        let Some(name) = entry
+            .file_name()
+            .into_string()
+            .ok()
+            .filter(|name| !temporary(name))
+        else {
+            continue;
+        };
+        let target = entry.path();
+        match fs::symlink_metadata(&target) {
+            Ok(metadata) => {
+                if let Ok(kind) = kind(&metadata) {
+                    entries.push(Entry {
+                        path: target,
+                        name,
+                        kind,
+                    });
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    scope.verify(path, true, false)?;
+    entries.sort_by(|a, b| {
+        (b.kind == Kind::Directory)
+            .cmp(&(a.kind == Kind::Directory))
+            .then_with(|| natural_cmp(&a.name.to_lowercase(), &b.name.to_lowercase()))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    Ok(entries)
+}
+
+fn natural_cmp(mut left: &str, mut right: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering::Equal;
+    while let (Some(a), Some(b)) = (left.chars().next(), right.chars().next()) {
+        if a.is_ascii_digit() && b.is_ascii_digit() {
+            let a_end = left.bytes().take_while(u8::is_ascii_digit).count();
+            let b_end = right.bytes().take_while(u8::is_ascii_digit).count();
+            let a_num = left[..a_end].trim_start_matches('0');
+            let b_num = right[..b_end].trim_start_matches('0');
+            let order = a_num.len().cmp(&b_num.len()).then_with(|| a_num.cmp(b_num));
+            if order != Equal {
+                return order;
+            }
+            left = &left[a_end..];
+            right = &right[b_end..];
+        } else {
+            let order = a.cmp(&b);
+            if order != Equal {
+                return order;
+            }
+            left = &left[a.len_utf8()..];
+            right = &right[b.len_utf8()..];
+        }
+    }
+    left.len().cmp(&right.len())
+}
+
+pub fn create(scope: &Scope, parent: &Path, name: String, kind: Kind) -> Result<Entry> {
+    validate_name(&name)?;
+    let path = parent.join(&name);
+    scope.verify(&path, true, true)?;
+    match kind {
+        Kind::File => {
+            File::create_new(&path)?;
+        }
+        Kind::Directory => fs::create_dir(&path)?,
+        Kind::Link => return Err(Error::Invalid),
+    }
+    Ok(Entry { path, name, kind })
+}
+
+pub fn mutable(scope: &Scope, path: &Path) -> Result<()> {
+    scope.verify(path, true, false)?;
+    if scope.root.as_deref() == Some(path) {
+        return Err(Error::Invalid);
+    }
+    Ok(())
+}
+
+pub fn rename(scope: &mut Scope, path: &Path, name: String) -> Result<Entry> {
+    mutable(scope, path)?;
+    validate_name(&name)?;
+    let target = path.parent().ok_or(Error::Invalid)?.join(&name);
+    let original = fs::symlink_metadata(path)?;
+    let kind = kind(&original)?;
+    if path != target {
+        scope.verify(&target, true, true)?;
+        let case_only = match fs::symlink_metadata(&target) {
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
+            Ok(_)
+                if path.to_string_lossy().to_lowercase()
+                    == target.to_string_lossy().to_lowercase()
+                    && dunce::canonicalize(path)? == dunce::canonicalize(&target)? =>
+            {
+                true
+            }
+            Ok(_) => return Err(Error::Exists),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => return Err(error.into()),
+        };
+        mutable(scope, path)?;
+        rename_to(path, &target, case_only)?;
+        scope.move_grant(path, &target);
+    }
+    Ok(Entry {
+        path: target,
+        name,
+        kind,
+    })
+}
+
+fn rename_to(from: &Path, to: &Path, case_only: bool) -> Result<()> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if !case_only {
+        use rustix::fs::{CWD, RenameFlags, renameat_with};
+        return renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE)
+            .map_err(|error| std::io::Error::from(error).into());
+    }
+    #[cfg(windows)]
+    if !case_only {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::MoveFileW;
+        let from: Vec<_> = from.as_os_str().encode_wide().chain([0]).collect();
+        let to: Vec<_> = to.as_os_str().encode_wide().chain([0]).collect();
+        // Both buffers remain valid for the call and are NUL-terminated.
+        return if unsafe { MoveFileW(from.as_ptr(), to.as_ptr()) } != 0 {
+            Ok(())
+        } else {
+            Err(std::io::Error::last_os_error().into())
+        };
+    }
+    fs::rename(from, to)?;
+    Ok(())
+}
+
+pub fn read(scope: &Scope, path: &Path) -> Result<Document> {
+    let (bytes, _) = snapshot(path, || scope.verify(path, false, false))?;
+    Document::new(path, &bytes)
+}
+
+pub fn open(scope: &mut Scope, path: &Path) -> Result<Document> {
+    let target = picked(path, false)?;
+    let (bytes, _) = snapshot(&target, || verify_chain(&target, false))?;
+    let document = Document::new(&target, &bytes)?;
+    scope.grant(target);
+    Ok(document)
+}
+
+pub fn target_info(path: &Path) -> Result<(PathBuf, Option<String>)> {
+    let target = picked(path, true)?;
+    let revision = match snapshot(&target, || verify_chain(&target, false)) {
+        Ok((bytes, _)) => {
+            text::decode(&bytes)?;
+            Some(text::revision(&bytes))
+        }
+        Err(Error::Missing) => None,
+        Err(error) => return Err(error),
+    };
+    Ok((target, revision))
+}
+
+pub fn save(scope: &Scope, path: &Path, content: &Text, revision: &str) -> Result<Document> {
+    if revision.len() != 64
+        || !revision
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+    {
+        return Err(Error::Invalid);
+    }
+    save_to(path, content, Some(revision), || {
+        scope.verify(path, false, true)
+    })
+}
+
+pub fn save_picked(
+    scope: &mut Scope,
+    target: &Path,
+    content: &Text,
+    revision: Option<&str>,
+) -> Result<Document> {
+    let document = save_to(target, content, revision, || verify_chain(target, true))?;
+    scope.grant(target.to_owned());
+    Ok(document)
+}
+
+fn save_to(
+    path: &Path,
+    content: &Text,
+    revision: Option<&str>,
+    verify: impl Fn() -> Result<()>,
+) -> Result<Document> {
+    let bytes = text::encode(content)?;
+    let check = || match snapshot(path, &verify) {
+        Ok((current, permissions)) if Some(text::revision(&current).as_str()) == revision => {
+            text::decode(&current)?;
+            options(true).open(path)?;
+            Ok(Some(permissions))
+        }
+        Err(Error::Missing) if revision.is_none() => Ok(None),
+        Err(Error::Missing) | Ok(_) => Err(Error::Conflict),
+        Err(error) => Err(error),
+    };
+    let permissions = check()?;
+    write_atomic(path, &bytes, permissions, revision.is_none(), || {
+        check().map(drop)
+    })?;
+    Document::new(path, &bytes)
+}
+
+pub fn write_atomic(
+    path: &Path,
+    bytes: &[u8],
+    permissions: Option<Permissions>,
+    exclusive: bool,
+    validate: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    let parent = path.parent().ok_or(Error::Invalid)?;
+    let mut temp = tempfile::Builder::new()
+        .prefix(".noir-")
+        .suffix(".tmp")
+        .tempfile_in(parent)?;
+    temp.write_all(bytes)?;
+    if let Some(permissions) = permissions {
+        temp.as_file().set_permissions(permissions)?;
+    }
+    temp.as_file().sync_all()?;
+    validate()?;
+    if exclusive {
+        temp.persist_noclobber(path)
+            .map_err(|error| Error::from(error.error))?;
+    } else {
+        temp.persist(path)
+            .map_err(|error| Error::from(error.error))?;
+    }
+    #[cfg(unix)]
+    if let Err(error) = File::open(parent).and_then(|directory| directory.sync_all()) {
+        tracing::debug!(kind = ?error.kind(), "Could not synchronize the parent directory");
+    }
+    Ok(())
+}
+
+fn options(write: bool) -> OpenOptions {
+    let mut options = OpenOptions::new();
+    options.read(!write).write(write);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x00200000); // FILE_FLAG_OPEN_REPARSE_POINT
+    }
+    options
+}
+
+#[cfg(unix)]
+fn identity(file: &File) -> Result<(u64, u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = file.metadata()?;
+    Ok((metadata.dev(), metadata.ino(), metadata.nlink()))
+}
+
+#[cfg(windows)]
+fn identity(file: &File) -> Result<(u64, u64, u64)> {
+    use winapi_util::file::information;
+    let info = information(file)?;
+    Ok((
+        info.volume_serial_number(),
+        info.file_index(),
+        info.number_of_links(),
+    ))
+}
+
+fn snapshot(path: &Path, verify: impl Fn() -> Result<()>) -> Result<(Vec<u8>, Permissions)> {
+    verify()?;
+    let before = fs::symlink_metadata(path)?;
+    if !before.is_file() || is_link(&before) {
+        return Err(Error::Unsupported);
+    }
+    let mut file = options(false).open(path)?;
+    let metadata = file.metadata()?;
+    let opened = identity(&file)?;
+    if !metadata.is_file() || is_link(&metadata) || opened.2 != 1 {
+        return Err(Error::Unsupported);
+    }
+    if metadata.len() > MAX_BYTES as u64 {
+        return Err(Error::TooLarge);
+    }
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    (&mut file)
+        .take(MAX_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_BYTES {
+        return Err(Error::TooLarge);
+    }
+    verify()?;
+    let current = options(false).open(path)?;
+    let after = file.metadata()?;
+    if identity(&current)? != opened
+        || after.len() != metadata.len()
+        || after.modified()? != metadata.modified()?
+        || after.len() != bytes.len() as u64
+    {
+        return Err(Error::Conflict);
+    }
+    Ok((bytes, after.permissions()))
+}

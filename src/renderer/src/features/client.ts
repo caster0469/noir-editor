@@ -1,10 +1,4 @@
-import type { ErrorCode, NoirAPI, Result } from '../../../shared/ipc'
-
-declare global {
-  interface Window {
-    noir: NoirAPI
-  }
-}
+import type { ErrorCode, Result } from '../../../shared/ipc'
 
 export class ClientError extends Error {
   constructor(readonly code: ErrorCode) {

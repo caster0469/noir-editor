@@ -126,6 +126,9 @@ export interface Events {
   closeRequested: number
 }
 export type EventName = keyof Events
+export type Notification = {
+  [K in EventName]: { type: K; payload: Events[K] }
+}[EventName]
 export type Operation = keyof Responses
 export type NoirAPI = {
   [K in Operation]: (input: Input<K>) => Promise<Result<Responses[K]>>
@@ -133,5 +136,5 @@ export type NoirAPI = {
   on<K extends EventName>(
     name: K,
     listener: (payload: Events[K]) => void
-  ): () => void
+  ): Promise<() => void>
 }

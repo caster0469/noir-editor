@@ -6,28 +6,36 @@ Noir は Web サイト、Web アプリ、デスクトップアプリの開発に
 
 ## 開発環境
 
-Node.js 22.13 以降の 22.x 系、または 24.x 系と、pnpm 11.x が必要です。開発には Node.js 24 と、`package.json` に固定した pnpm 11.25.0 を使用できます。Linux で起動するには Electron のシステムライブラリ、X11 または Wayland セッション、Chromium のサンドボックスを利用できるホストが必要です。
+Rust stable、Cargo、Node.js 22.13 以降の 22.x または 24.x と、`package.json` に固定した pnpm 11.25.0 を使用します。
+
+- **Ubuntu / Debian** は WebKitGTK 4.1、GTK、C コンパイラが必要です。X11、Wayland のいずれかのデスクトップセッションで実行します。
+- **Windows** は Visual Studio Build Tools の「C++ によるデスクトップ開発」と、Microsoft Edge WebView2 Runtime が必要です。Rust の MSVC ターゲットを使用します。
+- **macOS** は `xcode-select --install` で Command Line Tools を用意します。描画は macOS に付属する WKWebView を使用します。
 
 ```sh
+# Ubuntu / Debian でシステム依存が不足している場合
+sudo apt update
+sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev
+
+rustup component add rustfmt clippy
 pnpm install --frozen-lockfile
-pnpm exec install-electron
 pnpm dev
 ```
 
-`install-electron` は、そのプラットフォームの Electron バイナリを取得するコマンドです。Electron 45 は初回起動時にも取得を試みます。依存関係と Electron の取得は開発環境のセットアップに限り、Noir でフォルダーを開いてもプロジェクトの依存関係はインストールされません。
+| コマンド                                                                                  | 用途                                      |
+| ----------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `pnpm dev` / `pnpm tauri dev`                                                             | Vite と Tauri アプリを開発モードで起動    |
+| `pnpm dev:frontend`                                                                       | Vite 専用のループバックサーバー           |
+| `pnpm build`                                                                              | フロントエンドを `dist/` にビルド         |
+| `pnpm lint` / `pnpm typecheck` / `pnpm test`                                              | フロントエンドの検証                      |
+| `pnpm exec playwright install chromium` / `pnpm test:e2e`                                 | Tauri API モックを使うブラウザーテスト    |
+| `pnpm package` / `pnpm tauri build`                                                       | 現在の OS・アーキテクチャのバンドルを生成 |
+| `cargo fmt --manifest-path src-tauri/Cargo.toml --check`                                  | Rust の整形検証                           |
+| `cargo check --manifest-path src-tauri/Cargo.toml --locked`                               | Rust の型と依存関係を検証                 |
+| `cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings` | Rust の静的解析                           |
+| `cargo test --manifest-path src-tauri/Cargo.toml --locked`                                | Rust のサービス検証                       |
 
-| コマンド         | 用途                                              |
-| ---------------- | ------------------------------------------------- |
-| `pnpm dev`       | Electron と開発サーバーを起動                     |
-| `pnpm build`     | Main、Preload、Renderer を `out/` にビルド        |
-| `pnpm lint`      | ESLint                                            |
-| `pnpm format`    | Prettier で整形                                   |
-| `pnpm typecheck` | TypeScript strict の型チェック                    |
-| `pnpm test`      | Vitest の単体テスト                               |
-| `pnpm test:e2e`  | ビルド済みアプリを Playwright で起動して検証      |
-| `pnpm package`   | 現在の OS 向けに配布用パッケージを `dist/` に生成 |
-
-パッケージ形式は Linux が AppImage、Windows が NSIS、macOS が DMG です。公開用署名、macOS 公証、配布設定は別途必要です。Linux の Electron E2E は GUI セッションまたは仮想 X サーバーで実行します。通常のアプリ起動と E2E は Chromium のサンドボックスを有効にします。サンドボックスを利用できない隔離された CI では、テスト用の一時プロジェクトに限って `NOIR_E2E_NO_SANDBOX=1` で機能 E2E を実行できます。その実行は OS サンドボックスの検証範囲外です。
+OS ごとのセットアップと配布要件は [Tauri 2 の開発要件](https://v2.tauri.app/start/prerequisites/) を参照してください。
 
 ## 使い方
 
@@ -36,3 +44,5 @@ pnpm dev
 ディスク上のファイルが変わると、編集中の内容を保持したまま通知します。必要に応じてディスクから再読み込みするか、名前を付けて別のファイルに保存できます。UTF-8 と UTF-8 BOM をサポートし、行末はファイルに即して表示します。1 ファイルあたりの上限は 8 MiB です。
 
 開発状況は [要件](docs/REQUIREMENTS.md)、[ロードマップ](docs/ROADMAP.md) を参照してください。構成・操作・手動検証は [アーキテクチャ](docs/ARCHITECTURE.md)、[デザイン](docs/DESIGN.md)、[セキュリティ](docs/SECURITY.md) に記載しています。
+
+移行の詳細と検証環境は [移行ガイド](docs/MIGRATION_TO_TAURI.md)、[対応環境](docs/PLATFORM_COMPATIBILITY.md)、[性能目標](docs/PERFORMANCE.md) を参照してください。

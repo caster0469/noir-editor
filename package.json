@@ -5,24 +5,25 @@
   "private": true,
   "description": "A minimal, local-first code editor for web and desktop application development.",
   "author": "Noir contributors",
-  "main": "out/main/index.js",
   "engines": {
     "node": "^22.13.0 || ^24.0.0",
     "pnpm": "^11.0.0"
   },
   "packageManager": "pnpm@11.25.0",
   "scripts": {
-    "dev": "electron-vite dev",
-    "build": "electron-vite build",
+    "dev": "tauri dev",
+    "build": "vite build",
     "lint": "eslint .",
     "format": "prettier --write .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:e2e": "pnpm build && playwright test",
-    "package": "pnpm build && electron-builder --publish never"
+    "test:e2e": "playwright test",
+    "package": "tauri build",
+    "dev:frontend": "vite",
+    "tauri": "tauri"
   },
   "dependencies": {
-    "chokidar": "^5.0.0",
+    "@tauri-apps/api": "^2.12.5",
     "zod": "^4.3.0"
   },
   "devDependencies": {
@@ -43,13 +44,11 @@
     "@lezer/highlight": "^1.2.5",
     "@playwright/test": "^1.58.0",
     "@tailwindcss/vite": "^4.2.0",
+    "@tauri-apps/cli": "^2.13.0",
     "@types/node": "^24.0.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.1.0",
-    "electron": "45.5.0",
-    "electron-builder": "^26.0.0",
-    "electron-vite": "^6.0.0",
     "eslint": "^10.0.0",
     "eslint-plugin-react-hooks": "^7.0.0",
     "i18next": "^25.8.0",
@@ -63,29 +62,5 @@
     "vite": "^7.3.0",
     "vitest": "^4.0.0",
     "zustand": "^5.0.0"
-  },
-  "build": {
-    "appId": "io.github.caster0469.noir",
-    "directories": {
-      "output": "dist"
-    },
-    "files": [
-      "out/**/*",
-      "package.json"
-    ],
-    "linux": {
-      "target": "AppImage",
-      "category": "Development",
-      "syncDesktopName": true
-    },
-    "win": {
-      "target": "nsis"
-    },
-    "mac": {
-      "target": "dmg",
-      "category": "public.app-category.developer-tools"
-    },
-    "publish": null
-  },
-  "desktopName": "noir.desktop"
+  }
 }
