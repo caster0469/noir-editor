@@ -71,6 +71,7 @@ export type PackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun'
 export type ProjectDetection = {
   frameworks: ProjectFramework[]
   packageManager: PackageManager | null
+  requiredTools: ('node' | 'npm' | 'pnpm' | 'yarn' | 'bun' | 'rust' | 'cargo')[]
   commands: { kind: 'run' | 'build' | 'test'; program: PackageManager; args: string[] }[]
 }
 

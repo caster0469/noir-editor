@@ -1,4 +1,5 @@
 use crate::{
+    environment::Tool,
     error::{Error, Result},
     files::{self, Kind},
     scope::Scope,
@@ -54,6 +55,7 @@ pub struct Detection {
     frameworks: Vec<Framework>,
     package_manager: Option<PackageManager>,
     commands: Vec<Command>,
+    required_tools: Vec<Tool>,
 }
 
 fn manager(name: &str) -> Option<PackageManager> {
@@ -215,7 +217,23 @@ pub fn detect(scope: &Scope, root: &Path) -> Result<Detection> {
             }
         }
     }
+    let mut required_tools = Vec::new();
+    if frameworks.contains(&Framework::Node) {
+        required_tools.push(Tool::Node);
+    }
+    if let Some(manager) = package_manager {
+        required_tools.push(match manager {
+            PackageManager::Npm => Tool::Npm,
+            PackageManager::Pnpm => Tool::Pnpm,
+            PackageManager::Yarn => Tool::Yarn,
+            PackageManager::Bun => Tool::Bun,
+        });
+    }
+    if frameworks.contains(&Framework::Tauri) {
+        required_tools.extend([Tool::Rust, Tool::Cargo]);
+    }
     Ok(Detection {
+        required_tools,
         frameworks,
         package_manager,
         commands,
@@ -244,6 +262,7 @@ mod tests {
         ] {
             assert!(result.frameworks.contains(&framework));
         }
+        assert_eq!(result.required_tools, [Tool::Node, Tool::Pnpm]);
         assert_eq!(result.commands.len(), 3);
         assert_eq!(result.commands[0].args, ["run", "dev"]);
         assert!(!dir.path().join("executed").exists());
