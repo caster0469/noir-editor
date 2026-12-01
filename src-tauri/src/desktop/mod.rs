@@ -24,6 +24,7 @@ pub fn run() -> tauri::Result<()> {
             commands::noir,
             commands::subscribe,
             commands::project_process,
+            commands::open_local_url,
             commands::detect_environment
         ])
         .setup(|app| {

@@ -688,6 +688,12 @@ test('Run Manager detects on demand and streams the explicitly selected command'
           }
         }
       }
+      if (command === 'open_local_url') {
+        await browser.recordRunnerRequest(
+          `open:${(args as { url: string }).url}`
+        )
+        return
+      }
       if (command === 'detect_environment') {
         const { tool } = args as { tool: string }
         return {
@@ -723,7 +729,10 @@ test('Run Manager detects on demand and streams the explicitly selected command'
                 {
                   stream: 'stdout',
                   bytes: Array.from(
-                    new TextEncoder().encode('Ready ' + 'x'.repeat(4000))
+                    new TextEncoder().encode(
+                      'Ready http://localhost:5173/\nhttp://127.0.0.1:8787/\n' +
+                        'x'.repeat(4000)
+                    )
                   )
                 },
                 {
@@ -784,6 +793,11 @@ test('Run Manager detects on demand and streams the explicitly selected command'
   await expect(manager.getByRole('status')).toHaveText('Running')
   await expect(manager.getByText('101', { exact: true })).toBeVisible()
   expect(requests).toEqual(['detectProject', 'run:start', 'run:start'])
+  const localUrl = manager.getByLabel('Local URL')
+  await expect(localUrl.locator('option')).toHaveCount(2)
+  await localUrl.selectOption('http://127.0.0.1:8787/')
+  await manager.getByRole('button', { name: 'Open in browser' }).click()
+  expect(requests.at(-1)).toBe('open:http://127.0.0.1:8787/')
 
   const panels = page.getByRole('group', { name: 'Bottom panel' })
   await panels.getByRole('button', { name: 'Terminal' }).click()
@@ -802,6 +816,10 @@ test('Run Manager detects on demand and streams the explicitly selected command'
   ).toEqual([0, 0])
   await manager.getByRole('button', { name: 'Stop', exact: true }).click()
   await expect(manager.getByRole('status')).toHaveText('Stopped')
+  await expect(
+    manager.getByRole('button', { name: 'Open in browser' })
+  ).toBeDisabled()
+  await expect(manager.getByRole('button', { name: 'Copy URL' })).toBeDisabled()
   await expect(manager.getByText('143', { exact: true })).toBeVisible()
   await expect(manager.getByText('1.2 s', { exact: true })).toBeVisible()
 })

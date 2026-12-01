@@ -475,5 +475,32 @@ impl Process {
     }
 }
 
+// Only explicit user actions may pass a validated local URL to the OS.
+pub fn local_url(input: &str) -> Result<tauri::Url> {
+    if input.len() > 4096 || input.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err(Error::Invalid);
+    }
+    let url = tauri::Url::parse(input).map_err(|_| Error::Invalid)?;
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || !match url.host() {
+            Some(url::Host::Domain(host)) => host == "localhost",
+            Some(url::Host::Ipv4(address)) => address.is_loopback(),
+            Some(url::Host::Ipv6(address)) => address.is_loopback(),
+            None => false,
+        }
+    {
+        return Err(Error::Invalid);
+    }
+    Ok(url)
+}
+
+impl Process {
+    pub fn can_open_url(&self) -> bool {
+        self.action == CommandKind::Run && self.status().state == State::Running
+    }
+}
+
 #[cfg(test)]
 mod tests;

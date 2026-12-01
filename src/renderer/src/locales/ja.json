@@ -128,6 +128,9 @@
     "elapsed": "経過時間",
     "exitCode": "終了コード",
     "truncated": "古い出力は破棄されました。",
+    "localUrl": "ローカルURL",
+    "openBrowser": "ブラウザで開く",
+    "copyUrl": "URLをコピー",
     "retryOutput": "出力を再取得",
     "states": {
       "running": "実行中",

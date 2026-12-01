@@ -120,3 +120,7 @@ export function projectProcess(
   if (!parsed.success) return Promise.resolve({ ok: false, error: 'invalid' })
   return runnerCall('project_process', { request: parsed.data })
 }
+
+export function openLocalUrl(id: number, url: string): Promise<Result<void>> {
+  return runnerCall('open_local_url', { id, url })
+}

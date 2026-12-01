@@ -12,8 +12,14 @@ import type {
   RequiredTool
 } from '../../../shared/ipc'
 import { clientError, unwrap } from '../features/client'
+import { LocalUrls } from '../features/localUrls'
 import { locale } from '../locales'
-import { detectEnvironment, noir, projectProcess } from '../services/platform'
+import {
+  detectEnvironment,
+  noir,
+  openLocalUrl,
+  projectProcess
+} from '../services/platform'
 import { IconButton } from './IconButton'
 
 type Log = Extract<ProjectProcessResponse, { type: 'output' }>['value']
@@ -144,6 +150,9 @@ export default function RunManager({
   const [log, setLog] = useState<LogChunk[]>([])
   const [truncated, setTruncated] = useState(false)
   const [retry, setRetry] = useState(0)
+  const [urls, setUrls] = useState<string[]>([])
+  const [selectedUrl, setSelectedUrl] = useState('')
+  const [urlError, setUrlError] = useState<ErrorCode | 'clipboard'>()
   const refreshPending = useRef(false)
   const jobId = job?.status.id
 
@@ -179,6 +188,7 @@ export default function RunManager({
   useEffect(() => {
     if (jobId === undefined) return
     let disposed = false
+    const detector = new LocalUrls()
     const decoders = { stdout: new TextDecoder(), stderr: new TextDecoder() }
     // A retry replays the native bounded buffer from its beginning.
     let cursor = 0
@@ -197,6 +207,8 @@ export default function RunManager({
           if (output.truncated) {
             decoders.stdout.decode()
             decoders.stderr.decode()
+            detector.resetStream('stdout')
+            detector.resetStream('stderr')
           }
           const first = output.nextCursor - output.chunks.length
           const next = output.chunks.map(({ stream, bytes }, index) => ({
@@ -213,6 +225,12 @@ export default function RunManager({
                 next.push({ stream, text, id: output.nextCursor + next.length })
             }
           }
+          for (const chunk of next) detector.push(chunk.stream, chunk.text)
+          if (complete) {
+            detector.push('stdout', '\n')
+            detector.push('stderr', '\n')
+          }
+          setUrls(detector.push('stdout', ''))
           if (chunks.length + next.length > logLimit || output.truncated)
             setTruncated(true)
           if (next.length) {
@@ -248,6 +266,7 @@ export default function RunManager({
   const script = selected?.args[1]
   const status = job?.status
   const running = active(status)
+  const currentUrl = urls.includes(selectedUrl) ? selectedUrl : urls[0]
 
   async function control(request: ProjectProcessRequest) {
     if (pending) return
@@ -257,6 +276,9 @@ export default function RunManager({
       const response = await unwrap(projectProcess(request))
       if (response.type !== 'status') throw new Error('Invalid status response')
       if (request.operation !== 'stop') {
+        setUrls([])
+        setSelectedUrl('')
+        setUrlError(undefined)
         setLog([])
         setTruncated(false)
         setOutputError(undefined)
@@ -395,6 +417,56 @@ export default function RunManager({
               )
             })}
           </div>
+          {status?.action === 'run' && currentUrl && (
+            <>
+              <label className="run-command">
+                {t('runner.localUrl')}
+                <select
+                  value={currentUrl}
+                  onChange={(event) => setSelectedUrl(event.target.value)}
+                >
+                  {urls.map((url) => (
+                    <option key={url} value={url}>
+                      {url}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="run-controls">
+                <button
+                  type="button"
+                  disabled={pending || status.state !== 'running'}
+                  onClick={() => {
+                    setUrlError(undefined)
+                    void unwrap(openLocalUrl(status.id, currentUrl)).catch(
+                      (error) => setUrlError(clientError(error))
+                    )
+                  }}
+                >
+                  {t('runner.openBrowser')}
+                </button>
+                <button
+                  type="button"
+                  disabled={pending || status.state !== 'running'}
+                  onClick={() => {
+                    setUrlError(undefined)
+                    void navigator.clipboard
+                      .writeText(currentUrl)
+                      .catch(() => setUrlError('clipboard'))
+                  }}
+                >
+                  {t('runner.copyUrl')}
+                </button>
+              </div>
+              {urlError && (
+                <p role="alert">
+                  {urlError === 'clipboard'
+                    ? t('terminal.clipboard')
+                    : t(`error.${urlError}`)}
+                </p>
+              )}
+            </>
+          )}
           {inspection?.project.commands.length ? (
             <p>{t('runner.approval')}</p>
           ) : null}

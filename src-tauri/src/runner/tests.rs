@@ -357,3 +357,26 @@ fn launches_a_batch_wrapper_from_a_path_with_spaces() {
         .collect();
     assert_eq!(stdout, b"run dev\r\n");
 }
+
+#[test]
+fn local_urls_are_restricted_to_http_loopback_without_credentials() {
+    for url in [
+        "http://localhost:3000/",
+        "https://127.0.0.2:4321/path",
+        "http://[::1]:8787/",
+    ] {
+        assert!(local_url(url).is_ok(), "{url}");
+    }
+    for url in [
+        "file:///tmp/a",
+        "https://example.com",
+        "http://localhost.example.com",
+        "http://localhost@evil.test/",
+        "http://user@localhost/",
+        "http://0.0.0.0:3000",
+        "http://[::2]/",
+        "http://localhost/\n--help",
+    ] {
+        assert!(local_url(url).is_err(), "{url}");
+    }
+}
