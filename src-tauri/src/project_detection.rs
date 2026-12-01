@@ -243,14 +243,16 @@ pub fn detect(scope: &Scope, root: &Path) -> Result<Detection> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scope::picked;
     use std::fs;
 
     #[test]
     fn detects_multiple_frameworks_and_commands_without_running_scripts() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("package.json"), r#"{"packageManager":"pnpm@9.0.0","dependencies":{"react":"*","express":"*"},"devDependencies":{"vite":"*","electron":"*","wrangler":"*"},"scripts":{"dev":"touch executed","build":"build","test":"test"}}"#).unwrap();
-        let scope = Scope::with_root(Some(dir.path().to_path_buf()));
-        let result = detect(&scope, dir.path()).unwrap();
+        let root = picked(dir.path(), false).unwrap();
+        let scope = Scope::with_root(Some(root.clone()));
+        let result = detect(&scope, &root).unwrap();
         assert_eq!(result.package_manager, Some(PackageManager::Pnpm));
         for framework in [
             Framework::React,
@@ -283,8 +285,9 @@ mod tests {
         ] {
             fs::write(dir.path().join(name), "").unwrap();
         }
-        let scope = Scope::with_root(Some(dir.path().to_path_buf()));
-        let result = detect(&scope, dir.path()).unwrap();
+        let root = picked(dir.path(), false).unwrap();
+        let scope = Scope::with_root(Some(root.clone()));
+        let result = detect(&scope, &root).unwrap();
         assert_eq!(result.package_manager, Some(PackageManager::Bun));
         assert_eq!(
             result.frameworks,
@@ -304,11 +307,34 @@ mod tests {
     fn rejects_outside_workspace() {
         let dir = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
-        let scope = Scope::with_root(Some(dir.path().to_path_buf()));
+        let root = picked(dir.path(), false).unwrap();
+        let scope = Scope::with_root(Some(root.clone()));
         assert!(matches!(
-            detect(&scope, outside.path()),
+            detect(&scope, &picked(outside.path(), false).unwrap()),
             Err(Error::Outside)
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn canonicalizes_a_selected_directory_under_a_linked_parent() {
+        use std::os::unix::fs::symlink;
+        let base = tempfile::tempdir().unwrap();
+        let base = picked(base.path(), false).unwrap();
+        let actual = base.join("actual");
+        fs::create_dir(&actual).unwrap();
+        fs::create_dir(actual.join("project")).unwrap();
+        let alias = base.join("alias");
+        symlink(&actual, &alias).unwrap();
+        let selected = alias.join("project");
+        let root = picked(&selected, false).unwrap();
+        let scope = Scope::with_root(Some(root.clone()));
+        assert!(matches!(
+            scope.verify(&selected, true, false),
+            Err(Error::Outside)
+        ));
+        assert!(detect(&scope, &root).unwrap().frameworks.is_empty());
+        assert!(matches!(picked(&alias, false), Err(Error::Link)));
     }
 
     #[cfg(unix)]
@@ -318,7 +344,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let outside = tempfile::NamedTempFile::new().unwrap();
         symlink(outside.path(), dir.path().join("package.json")).unwrap();
-        let scope = Scope::with_root(Some(dir.path().to_path_buf()));
-        assert!(detect(&scope, dir.path()).unwrap().frameworks.is_empty());
+        let root = picked(dir.path(), false).unwrap();
+        let scope = Scope::with_root(Some(root.clone()));
+        assert!(detect(&scope, &root).unwrap().frameworks.is_empty());
     }
 }
