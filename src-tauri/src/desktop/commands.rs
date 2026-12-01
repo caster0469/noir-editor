@@ -5,6 +5,7 @@ use super::{
 use crate::{
     error::{Error, Result},
     files::{self, Kind, Project},
+    project_detection,
     scope::picked,
     settings::{Locale, Patch, Settings},
     text::Text,
@@ -28,6 +29,7 @@ use tauri_plugin_dialog::{
 pub enum Request {
     Bootstrap,
     Project,
+    DetectProject,
     OpenFolder,
     OpenRecent(PathBuf),
     OpenFile,
@@ -43,6 +45,23 @@ pub enum Request {
     NewWindow,
     CloseDecision(Close),
     ConfirmUnsaved(String),
+}
+
+#[tauri::command]
+pub async fn detect_environment(
+    window: WebviewWindow,
+    tool: crate::environment::Tool,
+    refresh: bool,
+) -> Result<crate::environment::Detection> {
+    windows::verified_session(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        window
+            .app_handle()
+            .state::<crate::environment::EnvironmentCache>()
+            .detect(tool, refresh)
+    })
+    .await
+    .map_err(|_| Error::Io)
 }
 
 #[derive(Deserialize)]
@@ -162,6 +181,11 @@ fn dispatch(
                     .into_owned(),
             });
             json(project)
+        }
+        Request::DetectProject => {
+            let scope = lock(&session.files)?;
+            let root = scope.root.as_deref().ok_or(Error::Outside)?;
+            json(project_detection::detect(&scope, root)?)
         }
         Request::OpenFolder => {
             let _dialog = lock(&session.dialog)?;
@@ -493,21 +517,4 @@ mod tests {
             Ok(Request::Bootstrap)
         ));
     }
-}
-
-#[tauri::command]
-pub async fn detect_environment(
-    window: WebviewWindow,
-    tool: crate::environment::Tool,
-    refresh: bool,
-) -> Result<crate::environment::Detection> {
-    windows::verified_session(&window)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        window
-            .app_handle()
-            .state::<crate::environment::EnvironmentCache>()
-            .detect(tool, refresh)
-    })
-    .await
-    .map_err(|_| Error::Io)
 }

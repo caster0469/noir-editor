@@ -23,6 +23,7 @@ export const textSchema = z.strictObject({
 export const schemas = {
   bootstrap: z.undefined(),
   project: z.undefined(),
+  detectProject: z.undefined(),
   openFolder: z.undefined(),
   openRecent: path,
   openFile: z.undefined(),
@@ -65,6 +66,15 @@ export type Entry = {
   kind: 'file' | 'directory' | 'link'
 }
 export type Project = { path: string; name: string }
+export type ProjectFramework = 'static' | 'react' | 'vite' | 'next' | 'vue' | 'svelte' | 'astro' | 'electron' | 'tauri' | 'node' | 'express' | 'cloudflareWorkers'
+export type PackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun'
+export type ProjectDetection = {
+  frameworks: ProjectFramework[]
+  packageManager: PackageManager | null
+  requiredTools: ('node' | 'npm' | 'pnpm' | 'yarn' | 'bun' | 'rust' | 'cargo')[]
+  commands: { kind: 'run' | 'build' | 'test'; program: PackageManager; args: string[] }[]
+}
+
 export type Document = TextContent & {
   path: string
   name: string
@@ -101,6 +111,7 @@ export type Command =
 export interface Responses {
   bootstrap: Settings
   project: Project | null
+  detectProject: ProjectDetection
   openFolder: Project | null
   openRecent: Project
   openFile: Document | null
