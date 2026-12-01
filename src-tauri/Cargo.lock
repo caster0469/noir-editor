@@ -2319,6 +2319,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "trash",
+ "url",
  "webkit2gtk",
  "winapi-util",
  "windows-sys 0.61.2",

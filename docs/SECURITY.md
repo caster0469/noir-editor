@@ -21,3 +21,5 @@
 - 拡張属性やファイル固有の ACL が保存後に引き継がれない場合がある。パスの検証から OS 操作までの間に別プロセスが親ディレクトリを差し替える競合と、リビジョンの最終確認から置換までの競合は残る。信頼できない別プロセスとの隔離には OS 側の保護も必要となる。
 
 [Tauri 2 の capabilities](https://v2.tauri.app/security/capabilities/) · [Tauri 2 の CSP](https://v2.tauri.app/security/csp/)
+
+- Run Manager のログは未信頼として扱う。明示的な操作でのみ外部ブラウザーを起動し、Rust は呼び出し元ウィンドウの実行中の Run プロセスと HTTP/HTTPS のループバック URL を検証する。ブラウザー側のリダイレクト先は Noir の管理範囲外。

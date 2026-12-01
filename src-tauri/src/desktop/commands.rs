@@ -73,6 +73,31 @@ pub async fn detect_environment(
 }
 
 #[tauri::command]
+pub async fn open_local_url(window: WebviewWindow, id: u64, url: String) -> Result<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = windows::verified_session(&window)?;
+        let url = runner::local_url(&url)?;
+        if !session.runner.process(id)?.can_open_url() {
+            return Err(Error::Access);
+        }
+        #[cfg(target_os = "macos")]
+        let mut command = std::process::Command::new("/usr/bin/open");
+        #[cfg(target_os = "linux")]
+        let mut command = std::process::Command::new("xdg-open");
+        #[cfg(target_os = "windows")]
+        let mut command = {
+            let mut command = std::process::Command::new("rundll32.exe");
+            command.arg("url.dll,FileProtocolHandler");
+            command
+        };
+        command.arg(url.as_str()).spawn().map_err(|_| Error::Io)?;
+        Ok(())
+    })
+    .await
+    .map_err(|_| Error::Io)?
+}
+
+#[tauri::command]
 pub async fn project_process(
     window: WebviewWindow,
     request: runner::Request,
