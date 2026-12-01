@@ -10,6 +10,7 @@ use std::{
 const SIZE: Size = Size { cols: 80, rows: 24 };
 const FIXTURE: &str = "NOIR_PTY_TEST_FIXTURE";
 
+#[track_caller]
 fn until(mut check: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while !check() {
@@ -136,7 +137,13 @@ fn real_shell_starts_in_project_and_receives_utf8_and_resize() {
                 .unwrap();
             last_query = Some(Instant::now());
         }
-        bytes.extend(terminals.read(id).unwrap().bytes);
+        let output = terminals.read(id).unwrap();
+        bytes.extend(output.bytes);
+        assert!(
+            !output.ended,
+            "Shell exited before resize: {:?}",
+            String::from_utf8_lossy(&bytes)
+        );
         String::from_utf8_lossy(&bytes).contains("35 97")
     });
 

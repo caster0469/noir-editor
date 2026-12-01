@@ -42,11 +42,27 @@ async function pickFolder(page: Page) {
 }
 
 async function edit(page: Page, text: string) {
-  await page.evaluate(() =>
-    (window as unknown as BrowserTestWindow).noirSelectDocument()
-  )
+  const editor = page.locator('.cm-content')
+  await expect(editor).toBeFocused()
+  const hasText = Boolean(await editor.textContent())
+  await editor.press(`${modifier}+a`)
+  if (hasText) {
+    await expect
+      .poll(() =>
+        editor.evaluate((element) => {
+          const selection = window.getSelection()
+          return Boolean(
+            selection &&
+            !selection.isCollapsed &&
+            element.contains(selection.anchorNode)
+          )
+        })
+      )
+      .toBe(true)
+  }
   await page.keyboard.insertText(text)
-  await expect(page.locator('.cm-content')).toHaveText(text)
+  await expect(editor).toHaveText(text)
+  await expect(page.locator('.statusbar')).toContainText('Unsaved')
 }
 
 test.beforeEach(async ({ context, page }) => {
@@ -89,7 +105,8 @@ test('opens a project and preserves edits, selection and undo across tabs', asyn
   await edit(page, 'export const changed = 2;')
   await page.keyboard.press('End')
   await page.keyboard.press('Enter')
-  await page.keyboard.press(`${modifier}+s`)
+  await expect(page.locator('.cm-content .cm-line')).toHaveCount(2)
+  await page.locator('.cm-content').press(`${modifier}+s`)
   await expect
     .poll(() => readFile(file, 'utf8'))
     .toBe('\uFEFFexport const changed = 2;\r\n')
