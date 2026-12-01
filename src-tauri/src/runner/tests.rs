@@ -74,6 +74,11 @@ fn until(mut ready: impl FnMut() -> bool) {
     }
 }
 
+fn completed(process: &Process) -> Status {
+    until(|| process.snapshot().finished.is_some());
+    process.status()
+}
+
 fn start(runner: &Runner, scope: &Scope, mode: &str) -> Status {
     let plan = Plan::detect(scope, CommandKind::Run).unwrap();
     runner
@@ -196,8 +201,8 @@ fn streams_both_pipes_before_exit_and_keeps_status() {
         .unwrap();
     });
     fs::write(process.root.join("finish"), "").unwrap();
-    until(|| process.status().state == State::Exited);
-    let status = process.status();
+    let status = completed(&process);
+    assert_eq!(status.state, State::Exited);
     assert_eq!(status.exit_code, Some(23));
     assert_eq!(status.elapsed_ms, process.status().elapsed_ms);
 }
@@ -207,7 +212,7 @@ fn caps_retained_output_and_reports_skipped_chunks() {
     let (_directory, scope) = workspace();
     let runner = Runner::default();
     let process = runner.process(start(&runner, &scope, "flood").id).unwrap();
-    until(|| process.status().state == State::Exited);
+    assert_eq!(completed(&process).state, State::Exited);
     assert_eq!(process.snapshot().log.len(), LOG_CHUNKS);
     let output = tauri::async_runtime::block_on(process.output(0)).unwrap();
     assert!(output.truncated);
@@ -256,7 +261,7 @@ fn stops_descendants_on_restart_shutdown_and_natural_exit() {
     assert_eq!(initial.status().state, State::Stopped);
     assert!(matches!(runner.process(first.id), Err(Error::Missing)));
     let process = runner.process(second.id).unwrap();
-    until(|| process.status().state == State::Exited);
+    assert_eq!(completed(&process).state, State::Exited);
     assert_eq!(process.status().exit_code, Some(7));
     until(|| lock.try_lock().is_ok());
     lock.unlock().unwrap();
@@ -332,7 +337,7 @@ fn launches_a_batch_wrapper_from_a_path_with_spaces() {
         })
         .unwrap();
     let process = runner.process(status.id).unwrap();
-    until(|| process.status().state == State::Exited);
+    assert_eq!(completed(&process).state, State::Exited);
     assert_eq!(process.status().exit_code, Some(17));
     let output = tauri::async_runtime::block_on(process.output(0)).unwrap();
     let stdout: Vec<_> = output

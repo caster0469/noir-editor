@@ -111,22 +111,27 @@ mod platform {
     }
 
     pub fn exited(child: &mut Child) -> io::Result<bool> {
+        exited_pid(child.id())
+    }
+
+    fn exited_pid(pid: u32) -> io::Result<bool> {
         // Keep the leader waitable until the group has been signalled. Reaping
         // it first would let the OS reuse the PID (which is also our group ID).
         loop {
             // SAFETY: a zeroed siginfo_t is a valid buffer for waitid.
             let mut info = unsafe { std::mem::zeroed::<libc::siginfo_t>() };
-            // SAFETY: info is writable and child.id() is the owned child's PID.
+            // SAFETY: info is writable and pid is the owned child's PID.
             let result = unsafe {
                 libc::waitid(
                     libc::P_PID,
-                    child.id(),
+                    pid,
                     &mut info,
                     libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
                 )
             };
             if result == 0 {
-                return Ok(info.si_signo != 0);
+                // SAFETY: the buffer was initialized and waitid may have filled it.
+                return Ok(unsafe { info.si_pid() } == pid as libc::pid_t);
             }
             let error = io::Error::last_os_error();
             if error.kind() != io::ErrorKind::Interrupted {
@@ -145,8 +150,31 @@ mod platform {
             // All remaining group members may already have exited.
             Ok(())
         } else {
+            #[cfg(target_os = "macos")]
+            if error.raw_os_error() == Some(libc::EPERM) && only_exited_leader_remains(tree.pid()) {
+                return Ok(());
+            }
             Err(error)
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn only_exited_leader_remains(pid: u32) -> bool {
+        // Darwin can report EPERM for a group that contains only a zombie.
+        // Confirm that the owned leader is waitable and no other PID remains.
+        if !matches!(exited_pid(pid), Ok(true)) {
+            return false;
+        }
+        let mut members = [0 as libc::pid_t; 2];
+        // SAFETY: members is writable and the length is expressed in bytes.
+        let count = unsafe {
+            libc::proc_listpgrppids(
+                pid as libc::pid_t,
+                members.as_mut_ptr().cast(),
+                std::mem::size_of_val(&members) as libc::c_int,
+            )
+        };
+        count == 1 && members[0] == pid as libc::pid_t
     }
 }
 
