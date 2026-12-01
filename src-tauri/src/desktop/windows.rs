@@ -1,5 +1,6 @@
 use crate::{
     error::{Error, Result},
+    runner::Runner,
     scope::Scope,
     settings::{Settings, SettingsStore},
     watcher::WorkspaceWatcher,
@@ -24,6 +25,7 @@ pub struct State {
     pub mutations: Mutex<()>,
     next: AtomicU64,
     quitting: AtomicBool,
+    exiting: AtomicBool,
 }
 
 impl State {
@@ -34,6 +36,7 @@ impl State {
             mutations: Mutex::new(()),
             next: AtomicU64::new(1),
             quitting: AtomicBool::new(false),
+            exiting: AtomicBool::new(false),
         }
     }
 
@@ -53,6 +56,7 @@ pub fn lock<T>(value: &Mutex<T>) -> Result<MutexGuard<'_, T>> {
 pub struct Session {
     pub files: Mutex<Scope>,
     pub watcher: Mutex<Option<WorkspaceWatcher>>,
+    pub runner: Runner,
     pub dialog: Mutex<()>,
     pub zoom: Mutex<i8>,
     pub events: Mutex<Option<Channel<Notification>>>,
@@ -160,7 +164,13 @@ pub fn create(app: &AppHandle, root: Option<PathBuf>) -> Result<()> {
         files: Mutex::new(Scope::with_root(root)),
         ..Session::default()
     });
-    lock(&state.windows)?.insert(label.clone(), session);
+    {
+        let mut windows = lock(&state.windows)?;
+        if state.exiting.load(Ordering::Acquire) {
+            return Err(Error::Access);
+        }
+        windows.insert(label.clone(), session);
+    }
     let dev = dev_url(app).cloned();
     let builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
         .title("Noir")
@@ -260,14 +270,32 @@ fn close_next(app: &AppHandle) {
 pub fn destroyed(window: &Window) {
     let app = window.app_handle();
     let state = app.state::<State>();
-    if let Ok(mut windows) = lock(&state.windows)
-        && let Some(session) = windows.remove(window.label())
-    {
+    let session = lock(&state.windows)
+        .ok()
+        .and_then(|mut windows| windows.remove(window.label()));
+    if let Some(session) = session {
         session.closed.store(true, Ordering::Release);
+        session.runner.shutdown();
     }
     if quitting(app) {
         let manager = app.clone();
         let _ = app.run_on_main_thread(move || close_next(&manager));
+    }
+}
+
+pub fn shutdown(app: &AppHandle) {
+    let state = app.state::<State>();
+    state.exiting.store(true, Ordering::Release);
+    let sessions = {
+        let mut windows = state
+            .windows
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        std::mem::take(&mut *windows)
+    };
+    for session in sessions.into_values() {
+        session.closed.store(true, Ordering::Release);
+        session.runner.shutdown();
     }
 }
 

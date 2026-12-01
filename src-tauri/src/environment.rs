@@ -89,13 +89,18 @@ impl EnvironmentCache {
     }
 }
 
+pub fn project_command(tool: Tool) -> Option<Command> {
+    let paths = search_paths();
+    let executable = find(tool, &paths)?;
+    let path = env::join_paths(paths).ok()?;
+    let mut command = Command::new(executable);
+    command.env("PATH", path);
+    Some(command)
+}
+
 fn search_paths() -> Vec<PathBuf> {
     let mut paths: Vec<_> = env::var_os("PATH")
-        .map(|value| {
-            env::split_paths(&value)
-                .filter(|p| p.is_absolute())
-                .collect()
-        })
+        .map(|value| env::split_paths(&value).collect())
         .unwrap_or_default();
     if let Some(home) = env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }) {
         let home = PathBuf::from(home);
@@ -130,6 +135,7 @@ fn search_paths() -> Vec<PathBuf> {
             PathBuf::from("/bin"),
         ]);
     }
+    paths.retain(|path| path.is_absolute());
     paths
 }
 

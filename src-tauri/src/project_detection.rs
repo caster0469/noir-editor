@@ -6,6 +6,7 @@ use crate::{
 };
 use serde::Serialize;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::{collections::HashSet, path::Path};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -34,7 +35,7 @@ pub enum PackageManager {
     Bun,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CommandKind {
     Run,
@@ -45,8 +46,26 @@ pub enum CommandKind {
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Command {
     kind: CommandKind,
-    program: PackageManager,
-    args: Vec<String>,
+    pub program: PackageManager,
+    pub args: Vec<String>,
+}
+
+impl PackageManager {
+    pub fn tool(self) -> Tool {
+        match self {
+            Self::Npm => Tool::Npm,
+            Self::Pnpm => Tool::Pnpm,
+            Self::Yarn => Tool::Yarn,
+            Self::Bun => Tool::Bun,
+        }
+    }
+}
+
+impl Detection {
+    pub fn into_command(self, kind: CommandKind) -> Option<(Command, [u8; 32])> {
+        let command = self.commands.into_iter().find(|cmd| cmd.kind == kind)?;
+        Some((command, self.manifest_digest?))
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -56,6 +75,8 @@ pub struct Detection {
     package_manager: Option<PackageManager>,
     commands: Vec<Command>,
     required_tools: Vec<Tool>,
+    #[serde(skip)]
+    manifest_digest: Option<[u8; 32]>,
 }
 
 fn manager(name: &str) -> Option<PackageManager> {
@@ -75,11 +96,15 @@ pub fn detect(scope: &Scope, root: &Path) -> Result<Detection> {
         .filter(|entry| entry.kind == Kind::File)
         .map(|entry| entry.name.as_str())
         .collect();
+    let mut manifest_digest = None;
     let package = if names.contains("package.json") {
         match files::workspace_bytes(scope, &root.join("package.json")) {
-            Ok(bytes) => serde_json::from_slice::<Value>(&bytes)
-                .ok()
-                .filter(Value::is_object),
+            Ok(bytes) => {
+                manifest_digest = Some(Sha256::digest(&bytes).into());
+                serde_json::from_slice::<Value>(&bytes)
+                    .ok()
+                    .filter(Value::is_object)
+            }
             Err(
                 Error::Invalid
                 | Error::Unsupported
@@ -222,17 +247,13 @@ pub fn detect(scope: &Scope, root: &Path) -> Result<Detection> {
         required_tools.push(Tool::Node);
     }
     if let Some(manager) = package_manager {
-        required_tools.push(match manager {
-            PackageManager::Npm => Tool::Npm,
-            PackageManager::Pnpm => Tool::Pnpm,
-            PackageManager::Yarn => Tool::Yarn,
-            PackageManager::Bun => Tool::Bun,
-        });
+        required_tools.push(manager.tool());
     }
     if frameworks.contains(&Framework::Tauri) {
         required_tools.extend([Tool::Rust, Tool::Cargo]);
     }
     Ok(Detection {
+        manifest_digest,
         required_tools,
         frameworks,
         package_manager,

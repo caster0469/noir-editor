@@ -5,7 +5,8 @@ use super::{
 use crate::{
     error::{Error, Result},
     files::{self, Kind, Project},
-    project_detection,
+    project_detection::{self, CommandKind},
+    runner,
     scope::picked,
     settings::{Locale, Patch, Settings},
     text::Text,
@@ -62,6 +63,71 @@ pub async fn detect_environment(
     })
     .await
     .map_err(|_| Error::Io)
+}
+
+#[tauri::command]
+pub async fn project_process(
+    window: WebviewWindow,
+    request: runner::Request,
+) -> Result<runner::Response> {
+    match request {
+        runner::Request::Output { id, cursor } => {
+            let process = tauri::async_runtime::spawn_blocking(move || {
+                windows::verified_session(&window)?.runner.process(id)
+            })
+            .await
+            .map_err(|_| Error::Io)??;
+            Ok(runner::Response::Output(process.output(cursor).await?))
+        }
+        request => tauri::async_runtime::spawn_blocking(move || {
+            let session = windows::verified_session(&window)?;
+            process_control(&window, &session, request).map(runner::Response::Status)
+        })
+        .await
+        .map_err(|_| Error::Io)?,
+    }
+}
+
+fn process_control(
+    window: &WebviewWindow,
+    session: &Session,
+    request: runner::Request,
+) -> Result<runner::Status> {
+    use runner::Request::*;
+    let (action, restart) = match request {
+        Stop { id } => return session.runner.process(id)?.stop(),
+        Status { id } => return Ok(session.runner.process(id)?.status()),
+        Restart { id } => (session.runner.process(id)?.action, Some(id)),
+        Run {} => (CommandKind::Run, None),
+        Build {} => (CommandKind::Build, None),
+        Test {} => (CommandKind::Test, None),
+        Output { .. } => return Err(Error::Invalid),
+    };
+    let _dialog = session.dialog.try_lock().map_err(|_| Error::Conflict)?;
+    let locale = locale(&window.state::<State>())?;
+    session.runner.launch(
+        action,
+        restart,
+        |action| {
+            session.live()?;
+            let scope = lock(&session.files)?;
+            runner::Plan::detect(&scope, action)
+        },
+        |plan| {
+            let question = menu::text(
+                locale,
+                "Run code from this workspace?",
+                "このワークスペースのコードを実行しますか？",
+            );
+            // Debug formatting escapes line breaks and other control characters in paths.
+            let program = format!("{:?}", plan.program()).to_ascii_lowercase();
+            let detail = format!("{program} run {}\n{:?}", plan.script(), plan.root());
+            matches!(
+                message(window, question, &detail, Buttons::YesNo),
+                Answer::Yes
+            )
+        },
+    )
 }
 
 #[derive(Deserialize)]

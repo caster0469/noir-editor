@@ -23,6 +23,7 @@ pub fn run() -> tauri::Result<()> {
         .invoke_handler(tauri::generate_handler![
             commands::noir,
             commands::subscribe,
+            commands::project_process,
             commands::detect_environment
         ])
         .setup(|app| {
@@ -55,6 +56,7 @@ pub fn run() -> tauri::Result<()> {
         .build(tauri::generate_context!())?;
 
     app.run(|app, event| match event {
+        RunEvent::Exit => windows::shutdown(app),
         RunEvent::ExitRequested {
             api, code: None, ..
         } => {
