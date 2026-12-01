@@ -149,3 +149,41 @@ export type NoirAPI = {
     listener: (payload: Events[K]) => void
   ): Promise<() => void>
 }
+
+// The native runner IPC derives the workspace from the invoking WebView.
+const processId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER)
+export const projectProcessRequestSchema = z.discriminatedUnion('operation', [
+  z.strictObject({ operation: z.literal('run') }),
+  z.strictObject({ operation: z.literal('build') }),
+  z.strictObject({ operation: z.literal('test') }),
+  z.strictObject({ operation: z.literal('stop'), id: processId }),
+  z.strictObject({ operation: z.literal('restart'), id: processId }),
+  z.strictObject({ operation: z.literal('status'), id: processId }),
+  z.strictObject({
+    operation: z.literal('output'),
+    id: processId,
+    cursor: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
+  })
+])
+
+export type ProjectProcessRequest = z.infer<typeof projectProcessRequestSchema>
+export type ProjectProcessStatus = {
+  id: number
+  pid: number
+  action: 'run' | 'build' | 'test'
+  state: 'running' | 'stopping' | 'exited' | 'stopped' | 'failed'
+  exitCode: number | null
+  elapsedMs: number
+}
+export type ProjectProcessResponse =
+  | { type: 'status'; value: ProjectProcessStatus }
+  | {
+      type: 'output'
+      value: {
+        status: ProjectProcessStatus
+        chunks: { stream: 'stdout' | 'stderr'; bytes: number[] }[]
+        nextCursor: number
+        truncated: boolean
+        hasMore: boolean
+      }
+    }

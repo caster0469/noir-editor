@@ -2,6 +2,7 @@ mod environment;
 mod error;
 mod files;
 mod project_detection;
+mod runner;
 mod scope;
 mod settings;
 mod text;

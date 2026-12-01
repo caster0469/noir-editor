@@ -23,6 +23,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 sha2 = "0.10"
 tempfile = "3"
+tokio = { version = "1", features = ["sync", "time"] }
 dunce = "1"
 trash = "5"
 sys-locale = "0.3"
@@ -36,4 +37,4 @@ webkit2gtk = "2"
 
 [target.'cfg(windows)'.dependencies]
 winapi-util = "0.1"
-windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Threading"] }
