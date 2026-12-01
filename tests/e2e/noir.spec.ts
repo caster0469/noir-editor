@@ -114,6 +114,104 @@ test('opens a project and preserves edits, selection and undo across tabs', asyn
   await expect(page.locator('.cm-search input[name="search"]')).toBeFocused()
 })
 
+test('keeps long files and tab overflow scrollable inside the workbench on resize', async () => {
+  const longName = `long-${'filename-'.repeat(16)}.txt`
+  const lineEnd = 'end of long line'
+  const longLine = 'x'.repeat(8000) + lineEnd
+  const tallName = 'ten-thousand-lines.txt'
+  const extraTabs = Array.from({ length: 6 }, (_, index) => `tab-${index}.txt`)
+  await Promise.all([
+    writeFile(join(project, longName), longLine),
+    writeFile(
+      join(project, tallName),
+      Array.from({ length: 10000 }, (_, index) => `line ${index + 1}`).join(
+        '\n'
+      )
+    ),
+    ...extraTabs.map((name) => writeFile(join(project, name), name))
+  ])
+
+  const page = firstPage
+  const small = { width: 580, height: 400 }
+  const wide = { width: 2520, height: 1080 }
+  await page.setViewportSize(small)
+  await ready(page)
+  await pickFolder(page)
+  const explorer = page.getByRole('complementary')
+  for (const name of [...extraTabs, tallName, longName]) {
+    await explorer.getByRole('button', { name, exact: true }).click()
+  }
+
+  const tabs = page.locator('.tabs')
+  const scroller = page.locator('.cm-scroller')
+  const content = page.locator('.cm-content')
+  const longTab = tabs.getByRole('button', { name: longName, exact: true })
+  await expect(tabs.locator('.editor-tab')).toHaveCount(8)
+  await longTab.scrollIntoViewIfNeeded()
+  await expect(longTab).toBeInViewport({ ratio: 1 })
+  await expect
+    .poll(() => tabs.evaluate((node) => node.scrollLeft))
+    .toBeGreaterThan(0)
+
+  async function expectWorkbenchInViewport() {
+    for (const selector of [
+      '.activity',
+      '.explorer',
+      '.tabs',
+      '.breadcrumbs',
+      '.cm-scroller',
+      '.statusbar'
+    ]) {
+      await expect(page.locator(selector)).toBeInViewport({ ratio: 1 })
+    }
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const root = document.documentElement
+          return [
+            root.scrollWidth - root.clientWidth,
+            root.scrollHeight - root.clientHeight
+          ]
+        })
+      )
+      .toEqual([0, 0])
+  }
+
+  await content.press('End')
+  await expect
+    .poll(() => scroller.evaluate((node) => node.scrollLeft))
+    .toBeGreaterThan(0)
+  await expect(content).toContainText(lineEnd)
+  await expect(page.locator('.statusbar')).toContainText(
+    `Col ${longLine.length + 1}`
+  )
+  await expectWorkbenchInViewport()
+
+  await tabs.getByRole('button', { name: tallName, exact: true }).click()
+  await expect(content).toContainText('line 1')
+  await page.getByRole('button', { name: 'Show Terminal' }).click()
+  const terminal = page.getByRole('region', { name: 'Terminal' })
+  await terminal.getByRole('button', { name: 'New Terminal' }).click()
+  const separator = terminal.getByRole('separator')
+
+  for (const viewport of [small, wide, small]) {
+    await page.setViewportSize(viewport)
+    await separator.press('End')
+    await expect(terminal).toBeInViewport({ ratio: 1 })
+    await expect(terminal.getByRole('tab', { name: 'Bash 1' })).toBeInViewport({
+      ratio: 1
+    })
+    await expectWorkbenchInViewport()
+    await content.press(`${modifier}+End`)
+    await expect(
+      content.getByText('line 10000', { exact: true })
+    ).toBeInViewport()
+    await expect
+      .poll(() => scroller.evaluate((node) => node.scrollTop))
+      .toBeGreaterThan(0)
+  }
+})
+
 test('protects a dirty buffer from external changes and prompts before closing', async () => {
   const page = await ready(firstPage)
   await pickFolder(page)
