@@ -5,6 +5,7 @@ use super::{
 use crate::{
     error::{Error, Result},
     files::{self, Kind, Project},
+    project_detection,
     scope::picked,
     settings::{Locale, Patch, Settings},
     text::Text,
@@ -28,6 +29,7 @@ use tauri_plugin_dialog::{
 pub enum Request {
     Bootstrap,
     Project,
+    DetectProject,
     OpenFolder,
     OpenRecent(PathBuf),
     OpenFile,
@@ -162,6 +164,11 @@ fn dispatch(
                     .into_owned(),
             });
             json(project)
+        }
+        Request::DetectProject => {
+            let scope = lock(&session.files)?;
+            let root = scope.root.as_deref().ok_or(Error::Outside)?;
+            json(project_detection::detect(&scope, root)?)
         }
         Request::OpenFolder => {
             let _dialog = lock(&session.dialog)?;

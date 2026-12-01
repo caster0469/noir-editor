@@ -1,5 +1,6 @@
 mod error;
 mod files;
+mod project_detection;
 mod scope;
 mod settings;
 mod text;

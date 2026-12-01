@@ -26,6 +26,7 @@ let connection: Promise<void> | undefined
 export const noir: NoirAPI = {
   bootstrap: call('bootstrap'),
   project: call('project'),
+  detectProject: call('detectProject'),
   openFolder: call('openFolder'),
   openRecent: call('openRecent'),
   openFile: call('openFile'),

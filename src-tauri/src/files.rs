@@ -230,6 +230,10 @@ fn rename_to(from: &Path, to: &Path, case_only: bool) -> Result<()> {
     Ok(())
 }
 
+pub fn workspace_bytes(scope: &Scope, path: &Path) -> Result<Vec<u8>> {
+    snapshot(path, || scope.verify(path, true, false)).map(|(bytes, _)| bytes)
+}
+
 pub fn read(scope: &Scope, path: &Path) -> Result<Document> {
     let (bytes, _) = snapshot(path, || scope.verify(path, false, false))?;
     Document::new(path, &bytes)
