@@ -14,7 +14,6 @@ import type { Page } from '@playwright/test'
 import { defaultSettings } from '../../src/shared/constants'
 import { themes } from '../../src/shared/theme'
 import { BrowserHost } from '../fixtures/browser-host'
-import type { BrowserTestWindow } from '../fixtures/tauri-browser'
 import { themeSamples } from '../fixtures/theme-samples'
 
 let host: BrowserHost
