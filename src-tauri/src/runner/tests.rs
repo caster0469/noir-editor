@@ -92,7 +92,10 @@ fn ipc_accepts_only_typed_operations() {
         let valid = format!(r#"{{"operation":"{operation}"}}"#);
         assert!(serde_json::from_str::<Request>(&valid).is_ok());
     }
+    assert!(serde_json::from_str::<Request>(r#"{"operation":"run","script":"start"}"#).is_ok());
     for invalid in [
+        r#"{"operation":"run","script":"deploy"}"#,
+        r#"{"operation":"build","script":"start"}"#,
         r#"{"operation":"shell","command":"whoami"}"#,
         r#"{"operation":"run","args":["--help"]}"#,
         r#"{"operation":"build","path":"/other"}"#,
@@ -120,6 +123,12 @@ fn selects_only_detected_scripts_and_requires_current_approval() {
         assert_eq!(plan.script(), expected);
         assert_eq!(plan.program(), PackageManager::Npm);
     }
+    let selected = Plan::detect_script(&scope, CommandKind::Run, Some("start")).unwrap();
+    assert_eq!(selected.script(), "start");
+    assert!(matches!(
+        Plan::detect_script(&scope, CommandKind::Run, Some("deploy")),
+        Err(Error::Unsupported)
+    ));
     let runner = Runner::default();
     let detect = |action| Plan::detect(&scope, action);
     assert!(matches!(

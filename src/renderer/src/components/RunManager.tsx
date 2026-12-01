@@ -1,0 +1,433 @@
+import { RefreshCw } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import type {
+  EnvironmentDetection,
+  ErrorCode,
+  Project,
+  ProjectDetection,
+  ProjectProcessRequest,
+  ProjectProcessResponse,
+  ProjectProcessStatus,
+  RequiredTool
+} from '../../../shared/ipc'
+import { clientError, unwrap } from '../features/client'
+import { locale } from '../locales'
+import { detectEnvironment, noir, projectProcess } from '../services/platform'
+import { IconButton } from './IconButton'
+
+type Log = Extract<ProjectProcessResponse, { type: 'output' }>['value']
+type Stream = Log['chunks'][number]['stream']
+type LogChunk = { id: number; stream: Stream; text: string }
+type Job = { status: ProjectProcessStatus; updated: number }
+type Inspection = {
+  project: ProjectDetection
+  tools: {
+    tool: RequiredTool
+    result?: EnvironmentDetection
+    error?: ErrorCode
+  }[]
+}
+
+const logLimit = 64
+const active = (status?: ProjectProcessStatus) =>
+  status?.state === 'running' || status?.state === 'stopping'
+const commandLabel = (command: ProjectDetection['commands'][number]) =>
+  [command.program, ...command.args].join(' ')
+
+function Elapsed({ job }: { job: Job }) {
+  const [now, setNow] = useState(() => performance.now())
+  const running = active(job.status)
+  useEffect(() => {
+    if (!running) return
+    const timer = window.setInterval(() => setNow(performance.now()), 250)
+    return () => window.clearInterval(timer)
+  }, [running])
+  const elapsed =
+    job.status.elapsedMs + (running ? Math.max(0, now - job.updated) : 0)
+  return (
+    <>
+      {(elapsed / 1000).toLocaleString(locale.language, {
+        maximumFractionDigits: 1
+      })}{' '}
+      s
+    </>
+  )
+}
+
+function Output({
+  log,
+  truncated,
+  error,
+  retry
+}: {
+  log: LogChunk[]
+  truncated: boolean
+  error?: ErrorCode
+  retry: () => void
+}) {
+  const t = locale.t.bind(locale)
+  const [stream, setStream] = useState<Stream>('stdout')
+  const scroll = useRef<HTMLPreElement>(null)
+  const follow = useRef(true)
+  useLayoutEffect(() => {
+    if (scroll.current && follow.current)
+      scroll.current.scrollTop = scroll.current.scrollHeight
+  }, [log, stream])
+
+  return (
+    <section className="run-output" aria-label={t('runner.output')}>
+      <div className="run-controls">
+        {(['stdout', 'stderr'] as const).map((item) => (
+          <button
+            key={item}
+            type="button"
+            aria-pressed={stream === item}
+            onClick={() => {
+              follow.current = true
+              setStream(item)
+            }}
+          >
+            {item}
+          </button>
+        ))}
+        {truncated && <span>{t('runner.truncated')}</span>}
+        {error && (
+          <>
+            <span role="alert">{t(`error.${error}`)}</span>
+            <button type="button" onClick={retry}>
+              {t('runner.retryOutput')}
+            </button>
+          </>
+        )}
+      </div>
+      <pre
+        ref={scroll}
+        tabIndex={0}
+        aria-label={stream}
+        onScroll={(event) => {
+          const { scrollTop, scrollHeight, clientHeight } = event.currentTarget
+          follow.current = scrollHeight - scrollTop - clientHeight < 8
+        }}
+      >
+        {log.map(
+          (chunk) =>
+            chunk.stream === stream && <span key={chunk.id}>{chunk.text}</span>
+        )}
+      </pre>
+    </section>
+  )
+}
+
+export default function RunManager({
+  project,
+  visible,
+  outputHost,
+  outputVisible,
+  showOutput
+}: {
+  project: Project | null
+  visible: boolean
+  outputHost: HTMLDivElement | null
+  outputVisible: boolean
+  showOutput: () => void
+}) {
+  const t = locale.t.bind(locale)
+  const [inspection, setInspection] = useState<Inspection>()
+  const [refresh, setRefresh] = useState(0)
+  const [inspectionError, setInspectionError] = useState<ErrorCode>()
+  const [selection, setSelection] = useState('')
+  const [job, setJob] = useState<Job>()
+  const [pending, setPending] = useState(false)
+  const [actionError, setActionError] = useState<ErrorCode>()
+  const [outputError, setOutputError] = useState<ErrorCode>()
+  const [log, setLog] = useState<LogChunk[]>([])
+  const [truncated, setTruncated] = useState(false)
+  const [retry, setRetry] = useState(0)
+  const refreshPending = useRef(false)
+  const jobId = job?.status.id
+
+  useEffect(() => {
+    if (!visible || !project) return
+    let cancelled = false
+    void (async () => {
+      try {
+        const detection = await unwrap(noir.detectProject(undefined))
+        if (cancelled) return
+        const tools = await Promise.all(
+          detection.requiredTools.map(async (tool) => {
+            const result = await detectEnvironment(tool, refreshPending.current)
+            return result.ok
+              ? { tool, result: result.value }
+              : { tool, error: result.error }
+          })
+        )
+        if (!cancelled) {
+          setInspection({ project: detection, tools })
+          setInspectionError(undefined)
+          refreshPending.current = false
+        }
+      } catch (error) {
+        if (!cancelled) setInspectionError(clientError(error))
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [project, visible, refresh])
+
+  useEffect(() => {
+    if (jobId === undefined) return
+    let disposed = false
+    const decoders = { stdout: new TextDecoder(), stderr: new TextDecoder() }
+    // A retry replays the native bounded buffer from its beginning.
+    let cursor = 0
+    let chunks: LogChunk[] = []
+    void (async () => {
+      try {
+        while (!disposed) {
+          const response = await unwrap(
+            projectProcess({ operation: 'output', id: jobId, cursor })
+          )
+          if (disposed) return
+          if (response.type !== 'output')
+            throw new Error('Invalid output response')
+          const output = response.value
+          const complete = !active(output.status) && !output.hasMore
+          if (output.truncated) {
+            decoders.stdout.decode()
+            decoders.stderr.decode()
+          }
+          const first = output.nextCursor - output.chunks.length
+          const next = output.chunks.map(({ stream, bytes }, index) => ({
+            stream,
+            id: first + index,
+            text: decoders[stream].decode(Uint8Array.from(bytes), {
+              stream: true
+            })
+          }))
+          if (complete) {
+            for (const stream of ['stdout', 'stderr'] as const) {
+              const text = decoders[stream].decode()
+              if (text)
+                next.push({ stream, text, id: output.nextCursor + next.length })
+            }
+          }
+          if (chunks.length + next.length > logLimit || output.truncated)
+            setTruncated(true)
+          if (next.length) {
+            chunks = [...chunks, ...next].slice(-logLimit)
+            setLog(chunks)
+          }
+          cursor = output.nextCursor
+          const updated = performance.now()
+          setJob((current) => {
+            if (current?.status.id !== jobId) return current
+            // A reply issued before Stop can arrive after its terminal status.
+            if (!active(current.status) && active(output.status)) return current
+            return { status: output.status, updated }
+          })
+          if (complete) return
+        }
+      } catch (error) {
+        if (!disposed) setOutputError(clientError(error))
+      }
+    })()
+    return () => {
+      disposed = true
+    }
+  }, [jobId, retry])
+
+  const commands = inspection?.project.commands ?? []
+  const runCommands = commands.filter(
+    ({ kind, args }) =>
+      kind === 'run' && (args[1] === 'dev' || args[1] === 'start')
+  )
+  const selected =
+    runCommands.find(({ args }) => args[1] === selection) ?? runCommands[0]
+  const script = selected?.args[1]
+  const status = job?.status
+  const running = active(status)
+
+  async function control(request: ProjectProcessRequest) {
+    if (pending) return
+    setPending(true)
+    setActionError(undefined)
+    try {
+      const response = await unwrap(projectProcess(request))
+      if (response.type !== 'status') throw new Error('Invalid status response')
+      if (request.operation !== 'stop') {
+        setLog([])
+        setTruncated(false)
+        setOutputError(undefined)
+        setJob({ status: response.value, updated: performance.now() })
+        showOutput()
+      } else {
+        // The output reader receives the final status and drains the remaining chunks.
+        setJob({ status: response.value, updated: performance.now() })
+      }
+    } catch (error) {
+      setActionError(clientError(error))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  const disabled = pending || running || !inspection || Boolean(inspectionError)
+  return (
+    <>
+      {visible && (
+        <aside className="run-manager" aria-label={t('runner.title')}>
+          <header className="run-heading">
+            <h2>{t('runner.title')}</h2>
+            <IconButton
+              label={t('runner.refresh')}
+              disabled={!project || pending}
+              onClick={() => {
+                setInspection(undefined)
+                setInspectionError(undefined)
+                refreshPending.current = true
+                setRefresh((value) => value + 1)
+              }}
+            >
+              <RefreshCw />
+            </IconButton>
+          </header>
+          {!project && <p>{t('runner.openProject')}</p>}
+          {project && !inspection && !inspectionError && (
+            <p role="status">{t('runner.detecting')}</p>
+          )}
+          {inspectionError && (
+            <p role="alert">{t(`error.${inspectionError}`)}</p>
+          )}
+          {inspection && (
+            <>
+              <dl>
+                <dt>{t('runner.projectType')}</dt>
+                <dd>
+                  {inspection.project.frameworks
+                    .map((name) => t(`runner.frameworks.${name}`))
+                    .join(', ') || t('runner.unknown')}
+                </dd>
+                <dt>{t('runner.packageManager')}</dt>
+                <dd>{inspection.project.packageManager ?? '—'}</dd>
+              </dl>
+              <h3>{t('runner.environment')}</h3>
+              {inspection.tools.length ? (
+                <ul>
+                  {inspection.tools.map(({ tool, result, error }) => (
+                    <li key={tool} title={result?.path ?? undefined}>
+                      <strong>{tool}</strong>{' '}
+                      {error
+                        ? t(`error.${error}`)
+                        : !result?.installed
+                          ? t('runner.missing')
+                          : result.error
+                            ? t(`runner.detectionErrors.${result.error}`)
+                            : (result.version ?? t('runner.installed'))}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p>{t('runner.noTools')}</p>
+              )}
+              <label className="run-command">
+                {t('runner.command')}
+                <select
+                  value={script ?? ''}
+                  disabled={!selected || pending}
+                  onChange={(event) => setSelection(event.target.value)}
+                >
+                  {!selected && (
+                    <option value="">{t('runner.noCommand')}</option>
+                  )}
+                  {runCommands.map((command) => (
+                    <option key={command.args[1]} value={command.args[1]}>
+                      {commandLabel(command)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
+          <div className="run-controls">
+            <button
+              type="button"
+              disabled={disabled || (script !== 'dev' && script !== 'start')}
+              onClick={() => {
+                if (script === 'dev' || script === 'start')
+                  void control({ operation: 'run', script })
+              }}
+            >
+              {t('runner.run')}
+            </button>
+            <button
+              type="button"
+              disabled={pending || status?.state !== 'running'}
+              onClick={() => {
+                if (status) void control({ operation: 'stop', id: status.id })
+              }}
+            >
+              {t('runner.stop')}
+            </button>
+            <button
+              type="button"
+              disabled={pending || !status || status.state === 'stopping'}
+              onClick={() => {
+                if (status)
+                  void control({ operation: 'restart', id: status.id })
+              }}
+            >
+              {t('runner.restart')}
+            </button>
+            {(['build', 'test'] as const).map((operation) => {
+              const command = commands.find(({ kind }) => kind === operation)
+              return (
+                <button
+                  key={operation}
+                  type="button"
+                  disabled={disabled || !command}
+                  title={command && commandLabel(command)}
+                  onClick={() => void control({ operation })}
+                >
+                  {t(`runner.${operation}`)}
+                </button>
+              )
+            })}
+          </div>
+          {inspection?.project.commands.length ? (
+            <p>{t('runner.approval')}</p>
+          ) : null}
+          {actionError && <p role="alert">{t(`error.${actionError}`)}</p>}
+          <dl>
+            <dt>{t('runner.status')}</dt>
+            <dd role="status">
+              {status ? t(`runner.states.${status.state}`) : t('runner.idle')}
+            </dd>
+            <dt>PID</dt>
+            <dd>{status?.pid ?? '—'}</dd>
+            <dt>{t('runner.elapsed')}</dt>
+            <dd>{job ? <Elapsed key={jobId} job={job} /> : '—'}</dd>
+            <dt>{t('runner.exitCode')}</dt>
+            <dd>{status?.exitCode ?? '—'}</dd>
+          </dl>
+        </aside>
+      )}
+      {outputHost &&
+        outputVisible &&
+        createPortal(
+          <Output
+            key={jobId}
+            log={log}
+            truncated={truncated}
+            error={outputError}
+            retry={() => {
+              setOutputError(undefined)
+              setRetry((value) => value + 1)
+            }}
+          />,
+          outputHost
+        )}
+    </>
+  )
+}

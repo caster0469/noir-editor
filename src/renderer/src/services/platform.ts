@@ -1,6 +1,11 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
-import { schemas } from '../../../shared/ipc'
+import { projectProcessRequestSchema, schemas } from '../../../shared/ipc'
 import type {
+  EnvironmentDetection,
+  RequiredTool,
+  ProjectProcessRequest,
+  ProjectProcessResponse,
+  ErrorCode,
   EventName,
   Events,
   Input,
@@ -74,4 +79,44 @@ export const noir: NoirAPI = {
       listeners.delete(receive)
     }
   }
+}
+
+// These native commands return typed errors as rejected IPC calls.
+async function runnerCall<T>(
+  command: string,
+  args: Record<string, unknown>
+): Promise<Result<T>> {
+  try {
+    return { ok: true, value: await invoke<T>(command, args) }
+  } catch (error) {
+    const codes: readonly ErrorCode[] = [
+      'invalid',
+      'outside',
+      'link',
+      'missing',
+      'exists',
+      'access',
+      'unsupported',
+      'tooLarge',
+      'conflict',
+      'openTarget',
+      'io'
+    ]
+    return { ok: false, error: codes.find((code) => code === error) ?? 'io' }
+  }
+}
+
+export function detectEnvironment(tool: RequiredTool, refresh: boolean) {
+  return runnerCall<EnvironmentDetection>('detect_environment', {
+    tool,
+    refresh
+  })
+}
+
+export function projectProcess(
+  request: ProjectProcessRequest
+): Promise<Result<ProjectProcessResponse>> {
+  const parsed = projectProcessRequestSchema.safeParse(request)
+  if (!parsed.success) return Promise.resolve({ ok: false, error: 'invalid' })
+  return runnerCall('project_process', { request: parsed.data })
 }

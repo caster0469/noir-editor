@@ -642,3 +642,166 @@ test('integrated terminal keeps explicit sessions, tabs and input isolated', asy
     '18px'
   )
 })
+
+test('Run Manager detects on demand and streams the explicitly selected command', async () => {
+  const page = await ready(firstPage)
+  await pickFolder(page)
+  const requests: string[] = []
+  await page.exposeFunction('recordRunnerRequest', (operation: string) => {
+    requests.push(operation)
+  })
+  await page.evaluate(() => {
+    const browser =
+      window as unknown as import('../fixtures/tauri-browser').BrowserTestWindow & {
+        recordRunnerRequest: (operation: string) => Promise<void>
+      }
+    const original = browser.noirTestInvoke
+    let status: import('../../src/shared/ipc').ProjectProcessStatus = {
+      id: 1,
+      pid: 101,
+      action: 'run',
+      state: 'running',
+      exitCode: null,
+      elapsedMs: 0
+    }
+    let finish: (() => void) | undefined
+    let approved = false
+    browser.noirTestInvoke = async (command, args) => {
+      const { request } = (args ?? {}) as {
+        request?:
+          | import('../../src/shared/ipc').ProjectProcessRequest
+          | { operation: 'detectProject' }
+      }
+      if (command === 'noir' && request?.operation === 'detectProject') {
+        await browser.recordRunnerRequest(request.operation)
+        return {
+          ok: true,
+          value: {
+            frameworks: ['node', 'vite'],
+            packageManager: 'npm',
+            requiredTools: ['node', 'npm', 'cargo'],
+            commands: [
+              { kind: 'run', program: 'npm', args: ['run', 'dev'] },
+              { kind: 'run', program: 'npm', args: ['run', 'start'] },
+              { kind: 'build', program: 'npm', args: ['run', 'build'] }
+            ]
+          }
+        }
+      }
+      if (command === 'detect_environment') {
+        const { tool } = args as { tool: string }
+        return {
+          tool,
+          installed: tool !== 'cargo',
+          version: tool === 'cargo' ? null : '24.0.0',
+          path: null,
+          error: null
+        }
+      }
+      if (
+        command !== 'project_process' ||
+        !request ||
+        request.operation === 'detectProject'
+      )
+        return original(command, args)
+      if (request.operation === 'run') {
+        await browser.recordRunnerRequest(`run:${request.script}`)
+        // Model a native confirmation denial on the first attempt.
+        if (!approved) {
+          approved = true
+          throw 'access'
+        }
+      }
+      if (request.operation === 'stop') {
+        status = { ...status, state: 'stopped', exitCode: 143, elapsedMs: 1200 }
+        finish?.()
+      }
+      if (request.operation === 'output') {
+        const chunks =
+          request.cursor === 0
+            ? [
+                {
+                  stream: 'stdout',
+                  bytes: Array.from(
+                    new TextEncoder().encode('Ready ' + 'x'.repeat(4000))
+                  )
+                },
+                {
+                  stream: 'stderr',
+                  bytes: Array.from(
+                    new TextEncoder().encode('Warning from script')
+                  )
+                }
+              ]
+            : []
+        if (request.cursor > 0 && status.state === 'running')
+          await new Promise<void>((resolve) => {
+            finish = resolve
+          })
+        return {
+          type: 'output',
+          value: {
+            status,
+            chunks,
+            nextCursor: 2,
+            hasMore: false,
+            truncated: false
+          }
+        }
+      }
+      return { type: 'status', value: status }
+    }
+  })
+
+  expect(requests).toEqual([])
+  await page.getByRole('button', { name: 'Run Manager' }).click()
+  const manager = page.getByRole('complementary', { name: 'Run Manager' })
+  await expect(manager.getByText('Node.js, Vite')).toBeVisible()
+  await expect(manager.getByText('cargo Missing')).toBeVisible()
+  await expect(
+    manager.getByRole('button', { name: 'Test', exact: true })
+  ).toBeDisabled()
+  await expect(
+    manager.getByRole('button', { name: 'Build', exact: true })
+  ).toBeEnabled()
+  await manager.getByLabel('Run command').selectOption('start')
+  expect(requests).toEqual(['detectProject'])
+  const run = manager.getByRole('button', { name: 'Run', exact: true })
+  await run.click()
+  await expect(manager.getByRole('alert')).toBeVisible()
+  await expect(
+    page.getByRole('region', { name: 'Output', exact: true })
+  ).toHaveCount(0)
+  await run.click()
+  const output = page.getByRole('region', { name: 'Output', exact: true })
+  await expect(output.getByLabel('stdout', { exact: true })).toContainText(
+    'Ready'
+  )
+  await output.getByRole('button', { name: 'stderr', exact: true }).click()
+  await expect(output.getByLabel('stderr', { exact: true })).toHaveText(
+    'Warning from script'
+  )
+  await expect(manager.getByRole('status')).toHaveText('Running')
+  await expect(manager.getByText('101', { exact: true })).toBeVisible()
+  expect(requests).toEqual(['detectProject', 'run:start', 'run:start'])
+
+  const panels = page.getByRole('group', { name: 'Bottom panel' })
+  await panels.getByRole('button', { name: 'Terminal' }).click()
+  await expect(page.getByRole('region', { name: 'Terminal' })).toBeVisible()
+  await panels.getByRole('button', { name: 'Output' }).click()
+  await expect(output.getByLabel('stdout', { exact: true })).toContainText(
+    'Ready'
+  )
+  await page.setViewportSize({ width: 450, height: 360 })
+  await expect(output).toBeInViewport({ ratio: 1 })
+  expect(
+    await page.evaluate(() => [
+      document.documentElement.scrollWidth - innerWidth,
+      document.documentElement.scrollHeight - innerHeight
+    ])
+  ).toEqual([0, 0])
+  await manager.getByRole('button', { name: 'Stop', exact: true }).click()
+  await expect(manager.getByRole('status')).toHaveText('Stopped')
+  await expect(manager.getByText('143', { exact: true })).toBeVisible()
+  await expect(manager.getByText('1.2 s', { exact: true })).toBeVisible()
+})

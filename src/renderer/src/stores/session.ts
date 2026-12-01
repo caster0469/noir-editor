@@ -17,6 +17,7 @@ interface Session {
   cursor: { line: number; column: number }
   sidebar: boolean
   terminalPanel: 'unopened' | 'visible' | 'hidden'
+  outputVisible: boolean
   showSettings: boolean
   error?: ErrorCode
 }
@@ -32,6 +33,7 @@ export const useSession = create<Session>(() => ({
   cursor: { line: 1, column: 1 },
   sidebar: true,
   terminalPanel: 'unopened',
+  outputVisible: false,
   showSettings: false
 }))
 
@@ -40,7 +42,8 @@ export const setSession = useSession.setState
 
 export function toggleTerminal() {
   setSession(({ terminalPanel }) => ({
-    terminalPanel: terminalPanel === 'visible' ? 'hidden' : 'visible'
+    terminalPanel: terminalPanel === 'visible' ? 'hidden' : 'visible',
+    outputVisible: false
   }))
 }
 

@@ -1,9 +1,10 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import {
   AlertCircle,
   Braces,
   FileText,
   Folders,
+  Play,
   Settings2,
   Terminal,
   X
@@ -18,6 +19,7 @@ import { execute, run } from '../features/actions'
 import { locale } from '../locales'
 import { setSession, toggleTerminal, useSession } from '../stores/session'
 
+const RunManager = lazy(() => import('../components/RunManager'))
 const TerminalPanel = lazy(() => import('../components/TerminalPanel'))
 
 export function App() {
@@ -28,6 +30,17 @@ export function App() {
   const sidebar = useSession((state) => state.sidebar)
   const terminalPanel = useSession((state) => state.terminalPanel)
   const terminalVisible = terminalPanel === 'visible'
+  const outputVisible = useSession((state) => state.outputVisible)
+  const [runView, setRunView] = useState<'unopened' | 'visible' | 'hidden'>(
+    'unopened'
+  )
+  const [outputHost, setOutputHost] = useState<HTMLDivElement | null>(null)
+  const runVisible = runView === 'visible'
+  const showOutput = () =>
+    setSession((state) => ({
+      outputVisible: true,
+      terminalPanel: state.terminalPanel === 'unopened' ? 'unopened' : 'hidden'
+    }))
   const showSettings = useSession((state) => state.showSettings)
   const error = useSession((state) => state.error)
   const t = locale.t.bind(locale)
@@ -40,9 +53,14 @@ export function App() {
             <Braces size={18} />
           </div>
           <IconButton
-            label={t(sidebar ? 'hideExplorer' : 'showExplorer')}
-            aria-pressed={sidebar}
-            onClick={() => void run(() => execute('toggleSidebar'))}
+            label={t(sidebar && !runVisible ? 'hideExplorer' : 'showExplorer')}
+            aria-pressed={sidebar && !runVisible}
+            onClick={() => {
+              if (runVisible) {
+                setRunView('hidden')
+                setSession({ sidebar: true })
+              } else void run(() => execute('toggleSidebar'))
+            }}
           >
             <Folders />
           </IconButton>
@@ -51,6 +69,14 @@ export function App() {
             onClick={() => void run(() => execute('openFile'))}
           >
             <FileText />
+          </IconButton>
+          <IconButton
+            label={t('runner.title')}
+            aria-pressed={runVisible}
+            disabled={!ready}
+            onClick={() => setRunView(runVisible ? 'hidden' : 'visible')}
+          >
+            <Play />
           </IconButton>
           <IconButton
             label={t(terminalVisible ? 'terminal.hide' : 'terminal.show')}
@@ -69,7 +95,19 @@ export function App() {
             <Settings2 />
           </IconButton>
         </nav>
-        {sidebar && <Explorer />}
+        {sidebar && !runVisible && <Explorer />}
+        {runView !== 'unopened' && (
+          <Suspense fallback={null}>
+            <RunManager
+              key={project?.path}
+              project={project}
+              visible={runVisible}
+              outputHost={outputHost}
+              outputVisible={outputVisible}
+              showOutput={showOutput}
+            />
+          </Suspense>
+        )}
         <div className="editor-area">
           <main className="main-pane">
             {error && (
@@ -99,6 +137,46 @@ export function App() {
               <Welcome recent={recent} />
             )}
           </main>
+          {(terminalVisible || outputVisible) && (
+            <div
+              className="bottom-views"
+              role="group"
+              aria-label={t('runner.bottomPanel')}
+            >
+              <button
+                type="button"
+                aria-pressed={terminalVisible}
+                onClick={() =>
+                  setSession({ terminalPanel: 'visible', outputVisible: false })
+                }
+              >
+                {t('terminal.title')}
+              </button>
+              <button
+                type="button"
+                aria-pressed={outputVisible}
+                onClick={() => {
+                  if (runView === 'unopened') setRunView('hidden')
+                  showOutput()
+                }}
+              >
+                {t('runner.output')}
+              </button>
+              {outputVisible && (
+                <IconButton
+                  label={t('runner.hideOutput')}
+                  onClick={() => setSession({ outputVisible: false })}
+                >
+                  <X size={15} />
+                </IconButton>
+              )}
+            </div>
+          )}
+          <div
+            className="run-output-host"
+            ref={setOutputHost}
+            hidden={!outputVisible}
+          />
           {terminalPanel !== 'unopened' && (
             <Suspense fallback={null}>
               <TerminalPanel

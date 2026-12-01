@@ -93,13 +93,37 @@ export type Entry = {
   kind: 'file' | 'directory' | 'link'
 }
 export type Project = { path: string; name: string }
-export type ProjectFramework = 'static' | 'react' | 'vite' | 'next' | 'vue' | 'svelte' | 'astro' | 'electron' | 'tauri' | 'node' | 'express' | 'cloudflareWorkers'
+export type ProjectFramework =
+  | 'static'
+  | 'react'
+  | 'vite'
+  | 'next'
+  | 'vue'
+  | 'svelte'
+  | 'astro'
+  | 'electron'
+  | 'tauri'
+  | 'node'
+  | 'express'
+  | 'cloudflareWorkers'
 export type PackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun'
+export type RequiredTool = 'node' | PackageManager | 'rust' | 'cargo'
+export type EnvironmentDetection = {
+  tool: RequiredTool
+  installed: boolean
+  path: string | null
+  version: string | null
+  error: 'timeout' | 'execution' | 'invalidOutput' | null
+}
 export type ProjectDetection = {
   frameworks: ProjectFramework[]
   packageManager: PackageManager | null
-  requiredTools: ('node' | 'npm' | 'pnpm' | 'yarn' | 'bun' | 'rust' | 'cargo')[]
-  commands: { kind: 'run' | 'build' | 'test'; program: PackageManager; args: string[] }[]
+  requiredTools: RequiredTool[]
+  commands: {
+    kind: 'run' | 'build' | 'test'
+    program: PackageManager
+    args: string[]
+  }[]
 }
 
 export type Document = TextContent & {
@@ -194,7 +218,10 @@ export type NoirAPI = {
 // The native runner IPC derives the workspace from the invoking WebView.
 const processId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER)
 export const projectProcessRequestSchema = z.discriminatedUnion('operation', [
-  z.strictObject({ operation: z.literal('run') }),
+  z.strictObject({
+    operation: z.literal('run'),
+    script: z.enum(['dev', 'start']).optional()
+  }),
   z.strictObject({ operation: z.literal('build') }),
   z.strictObject({ operation: z.literal('test') }),
   z.strictObject({ operation: z.literal('stop'), id: processId }),

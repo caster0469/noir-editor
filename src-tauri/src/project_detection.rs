@@ -62,8 +62,15 @@ impl PackageManager {
 }
 
 impl Detection {
-    pub fn into_command(self, kind: CommandKind) -> Option<(Command, [u8; 32])> {
-        let command = self.commands.into_iter().find(|cmd| cmd.kind == kind)?;
+    pub fn into_command(
+        self,
+        kind: CommandKind,
+        script: Option<&str>,
+    ) -> Option<(Command, [u8; 32])> {
+        let command = self
+            .commands
+            .into_iter()
+            .find(|cmd| cmd.kind == kind && script.is_none_or(|script| cmd.args[1] == script))?;
         Some((command, self.manifest_digest?))
     }
 }
