@@ -99,5 +99,61 @@
       "powerShell": "Windows PowerShell",
       "pwsh": "PowerShell 7"
     }
+  },
+  "runner": {
+    "title": "実行マネージャー",
+    "bottomPanel": "下部パネル",
+    "output": "出力",
+    "hideOutput": "出力を隠す",
+    "openProject": "フォルダーを開くとプロジェクトのコマンドを検出します。",
+    "refresh": "再検出",
+    "detecting": "プロジェクトとツールを検出中…",
+    "projectType": "プロジェクトの種類",
+    "packageManager": "パッケージマネージャー",
+    "unknown": "不明",
+    "environment": "開発環境",
+    "missing": "未インストール",
+    "installed": "インストール済み",
+    "noTools": "必要なツールは検出されませんでした。",
+    "command": "実行コマンド",
+    "noCommand": "実行コマンドが見つかりません",
+    "run": "実行",
+    "stop": "停止",
+    "restart": "再起動",
+    "build": "ビルド",
+    "test": "テスト",
+    "approval": "プロジェクトのコードを実行するたびに確認が必要です。",
+    "status": "実行状態",
+    "idle": "待機中",
+    "elapsed": "経過時間",
+    "exitCode": "終了コード",
+    "truncated": "古い出力は破棄されました。",
+    "retryOutput": "出力を再取得",
+    "states": {
+      "running": "実行中",
+      "stopping": "停止中",
+      "exited": "終了",
+      "stopped": "停止済み",
+      "failed": "失敗"
+    },
+    "detectionErrors": {
+      "timeout": "バージョン確認がタイムアウトしました",
+      "execution": "バージョンを確認できませんでした",
+      "invalidOutput": "バージョンの出力形式を認識できませんでした"
+    },
+    "frameworks": {
+      "static": "静的サイト",
+      "react": "React",
+      "vite": "Vite",
+      "next": "Next.js",
+      "vue": "Vue",
+      "svelte": "Svelte",
+      "astro": "Astro",
+      "electron": "Electron",
+      "tauri": "Tauri",
+      "node": "Node.js",
+      "express": "Express",
+      "cloudflareWorkers": "Cloudflare Workers"
+    }
   }
 }

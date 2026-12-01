@@ -32,13 +32,29 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 #[derive(Deserialize)]
 #[serde(tag = "operation", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Request {
-    Run {},
+    Run { script: Option<RunScript> },
     Build {},
     Test {},
     Stop { id: u64 },
     Restart { id: u64 },
     Status { id: u64 },
     Output { id: u64, cursor: u64 },
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RunScript {
+    Dev,
+    Start,
+}
+
+impl RunScript {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Dev => "dev",
+            Self::Start => "start",
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -102,9 +118,13 @@ pub struct Plan {
 
 impl Plan {
     pub fn detect(scope: &Scope, action: CommandKind) -> Result<Self> {
+        Self::detect_script(scope, action, None)
+    }
+
+    pub fn detect_script(scope: &Scope, action: CommandKind, script: Option<&str>) -> Result<Self> {
         let root = scope.root.as_ref().ok_or(Error::Outside)?;
         let (command, manifest_digest) = project_detection::detect(scope, root)?
-            .into_command(action)
+            .into_command(action, script)
             .ok_or(Error::Unsupported)?;
         Ok(Self {
             root: root.clone(),
@@ -174,7 +194,7 @@ impl Runner {
             return Err(Error::Access);
         }
         let scope = Scope::with_root(Some(plan.root.clone()));
-        if Plan::detect(&scope, plan.action)? != plan {
+        if Plan::detect_script(&scope, plan.action, Some(plan.script()))? != plan {
             return Err(Error::Conflict);
         }
         let command = command(&plan)?;
@@ -186,7 +206,7 @@ impl Runner {
                 return Err(Error::Io);
             }
             // Stopping the old tree can take time, so validate again before spawning.
-            if Plan::detect(&scope, plan.action)? != plan {
+            if Plan::detect_script(&scope, plan.action, Some(plan.script()))? != plan {
                 return Err(Error::Conflict);
             }
             Some(id)
@@ -246,6 +266,7 @@ pub struct Process {
     pid: u32,
     root: PathBuf,
     pub action: CommandKind,
+    pub script: String,
     started: Instant,
     stop: AtomicBool,
     snapshot: Mutex<Snapshot>,
@@ -287,6 +308,7 @@ impl Process {
         let process = Arc::new(Self {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             pid: tree.pid(),
+            script: plan.script().to_owned(),
             root: plan.root,
             action: plan.action,
             started: Instant::now(),

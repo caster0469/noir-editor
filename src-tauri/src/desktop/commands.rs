@@ -101,13 +101,20 @@ fn process_control(
     request: runner::Request,
 ) -> Result<runner::Status> {
     use runner::Request::*;
-    let (action, restart) = match request {
+    let (action, restart, script) = match request {
         Stop { id } => return session.runner.process(id)?.stop(),
         Status { id } => return Ok(session.runner.process(id)?.status()),
-        Restart { id } => (session.runner.process(id)?.action, Some(id)),
-        Run {} => (CommandKind::Run, None),
-        Build {} => (CommandKind::Build, None),
-        Test {} => (CommandKind::Test, None),
+        Restart { id } => {
+            let process = session.runner.process(id)?;
+            (process.action, Some(id), Some(process.script.clone()))
+        }
+        Run { script } => (
+            CommandKind::Run,
+            None,
+            script.map(|script| script.name().into()),
+        ),
+        Build {} => (CommandKind::Build, None, None),
+        Test {} => (CommandKind::Test, None, None),
         Output { .. } => return Err(Error::Invalid),
     };
     let _dialog = session.dialog.try_lock().map_err(|_| Error::Conflict)?;
@@ -118,7 +125,10 @@ fn process_control(
         |action| {
             session.live()?;
             let scope = lock(&session.files)?;
-            runner::Plan::detect(&scope, action)
+            match script.as_deref() {
+                Some(script) => runner::Plan::detect_script(&scope, action, Some(script)),
+                None => runner::Plan::detect(&scope, action),
+            }
         },
         |plan| {
             let question = menu::text(

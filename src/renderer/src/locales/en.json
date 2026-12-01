@@ -99,5 +99,61 @@
       "powerShell": "Windows PowerShell",
       "pwsh": "PowerShell 7"
     }
+  },
+  "runner": {
+    "title": "Run Manager",
+    "bottomPanel": "Bottom panel",
+    "output": "Output",
+    "hideOutput": "Hide Output",
+    "openProject": "Open a folder to detect project commands.",
+    "refresh": "Refresh detection",
+    "detecting": "Detecting project and tools…",
+    "projectType": "Project type",
+    "packageManager": "Package manager",
+    "unknown": "Unknown",
+    "environment": "Development environment",
+    "missing": "Missing",
+    "installed": "Installed",
+    "noTools": "No required tools detected.",
+    "command": "Run command",
+    "noCommand": "No Run command detected",
+    "run": "Run",
+    "stop": "Stop",
+    "restart": "Restart",
+    "build": "Build",
+    "test": "Test",
+    "approval": "Running project code requires confirmation each time.",
+    "status": "Status",
+    "idle": "Idle",
+    "elapsed": "Elapsed",
+    "exitCode": "Exit code",
+    "truncated": "Older output was discarded.",
+    "retryOutput": "Retry output",
+    "states": {
+      "running": "Running",
+      "stopping": "Stopping",
+      "exited": "Exited",
+      "stopped": "Stopped",
+      "failed": "Failed"
+    },
+    "detectionErrors": {
+      "timeout": "Version check timed out",
+      "execution": "Version check failed",
+      "invalidOutput": "Unrecognized version output"
+    },
+    "frameworks": {
+      "static": "Static site",
+      "react": "React",
+      "vite": "Vite",
+      "next": "Next.js",
+      "vue": "Vue",
+      "svelte": "Svelte",
+      "astro": "Astro",
+      "electron": "Electron",
+      "tauri": "Tauri",
+      "node": "Node.js",
+      "express": "Express",
+      "cloudflareWorkers": "Cloudflare Workers"
+    }
   }
 }
