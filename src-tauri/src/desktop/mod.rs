@@ -22,7 +22,8 @@ pub fn run() -> tauri::Result<()> {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::noir,
-            commands::subscribe
+            commands::subscribe,
+            commands::detect_environment
         ])
         .setup(|app| {
             let path = app.path().app_config_dir()?.join("settings.json");
@@ -40,6 +41,7 @@ pub fn run() -> tauri::Result<()> {
             let settings = SettingsStore::load(path, locale, &legacy)?;
             let locale = settings.current.preferences.locale;
             app.manage(State::new(settings));
+            app.manage(crate::environment::EnvironmentCache::default());
             menu::install(app.handle(), locale)?;
             windows::create(app.handle(), None)?;
             Ok(())

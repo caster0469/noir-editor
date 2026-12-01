@@ -494,3 +494,15 @@ mod tests {
         ));
     }
 }
+
+#[tauri::command]
+pub async fn detect_environment(
+    window: WebviewWindow,
+    tool: crate::environment::Tool,
+    refresh: bool,
+) -> Result<crate::environment::Detection> {
+    windows::verified_session(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        window.app_handle().state::<crate::environment::EnvironmentCache>().detect(tool, refresh)
+    }).await.map_err(|_| Error::Io)
+}
