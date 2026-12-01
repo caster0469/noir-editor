@@ -52,7 +52,13 @@ impl Shell {
             #[cfg(unix)]
             Self::Zsh => &["-f", "-i"],
             #[cfg(unix)]
-            Self::Fish => &["--no-config", "-i"],
+            // The built-in fish prompt can invoke Git as soon as the shell starts.
+            Self::Fish => &[
+                "--no-config",
+                "--init-command",
+                "function fish_vcs_prompt; end",
+                "-i",
+            ],
             #[cfg(unix)]
             Self::Sh => &["-i"],
             #[cfg(windows)]

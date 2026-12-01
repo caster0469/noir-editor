@@ -454,6 +454,20 @@ test('integrated terminal keeps explicit sessions, tabs and input isolated', asy
     )
     .toBe('日本語\x17貼り付け')
 
+  const colored = await screen.locator('.xterm-fg-1').boundingBox()
+  if (!colored) throw new Error('Expected colored terminal output')
+  await page.mouse.move(colored.x + 1, colored.y + colored.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(
+    colored.x + colored.width - 1,
+    colored.y + colored.height / 2
+  )
+  await page.mouse.up()
+  await panel.getByRole('button', { name: 'Copy Selection' }).click()
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe('日本語')
+
   const divider = panel.getByRole('separator')
   const height = await divider.getAttribute('aria-valuenow')
   const sizes = host.terminalSizes.length
