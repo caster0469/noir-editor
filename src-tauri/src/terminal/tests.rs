@@ -101,7 +101,7 @@ fn real_shell_starts_in_project_and_receives_utf8_and_resize() {
     #[cfg(unix)]
     let shell = Shell::Sh;
     #[cfg(windows)]
-    let shell = Shell::PowerShell;
+    let shell = Shell::WindowsPs;
     let id = terminals
         .open(
             &root,

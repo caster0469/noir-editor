@@ -19,7 +19,8 @@ pub enum Shell {
     #[cfg(windows)]
     Cmd,
     #[cfg(windows)]
-    PowerShell,
+    #[serde(rename = "powerShell")]
+    WindowsPs,
     #[cfg(windows)]
     Pwsh,
 }
@@ -38,7 +39,7 @@ impl Shell {
             #[cfg(windows)]
             Self::Cmd => "cmd.exe",
             #[cfg(windows)]
-            Self::PowerShell => "powershell.exe",
+            Self::WindowsPs => "powershell.exe",
             #[cfg(windows)]
             Self::Pwsh => "pwsh.exe",
         }
@@ -57,7 +58,7 @@ impl Shell {
             #[cfg(windows)]
             Self::Cmd => &["/D"],
             #[cfg(windows)]
-            Self::PowerShell | Self::Pwsh => &["-NoLogo", "-NoProfile"],
+            Self::WindowsPs | Self::Pwsh => &["-NoLogo", "-NoProfile"],
         }
     }
 }
@@ -65,7 +66,7 @@ impl Shell {
 #[cfg(unix)]
 const SHELLS: [Shell; 4] = [Shell::Sh, Shell::Bash, Shell::Zsh, Shell::Fish];
 #[cfg(windows)]
-const SHELLS: [Shell; 3] = [Shell::Cmd, Shell::PowerShell, Shell::Pwsh];
+const SHELLS: [Shell; 3] = [Shell::Cmd, Shell::WindowsPs, Shell::Pwsh];
 
 fn candidates(shell: Shell) -> impl Iterator<Item = PathBuf> {
     #[cfg(unix)]
@@ -85,7 +86,7 @@ fn candidates(shell: Shell) -> impl Iterator<Item = PathBuf> {
             env::var_os("ProgramFiles").map(|path| PathBuf::from(path).join(r"PowerShell\7"))
         }
         Shell::Cmd => env::var_os("SystemRoot").map(|path| PathBuf::from(path).join("System32")),
-        Shell::PowerShell => env::var_os("SystemRoot")
+        Shell::WindowsPs => env::var_os("SystemRoot")
             .map(|path| PathBuf::from(path).join(r"System32\WindowsPowerShell\v1.0")),
     }
     .into_iter();
