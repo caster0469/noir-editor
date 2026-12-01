@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
+import { defaultSettings } from '../../src/shared/constants'
 import { themes } from '../../src/shared/theme'
 import { BrowserHost } from '../fixtures/browser-host'
 import type { BrowserTestWindow } from '../fixtures/tauri-browser'
@@ -412,13 +413,32 @@ test('integrated terminal keeps explicit sessions, tabs and input isolated', asy
   host.terminalOutput(page, 1, data.slice(0, 6))
   // Force a separate read between the fragments of the first UTF-8 character.
   await expect
-    .poll(() => host.terminalSizes.some(({ id }) => id === 1))
-    .toBe(true)
+    .poll(() => host.terminalReads[0]?.bytes)
+    .toEqual(data.slice(0, 6))
   host.terminalOutput(page, 1, data.slice(6))
   await expect(screen.locator('.xterm-rows')).toContainText('日本語')
   await expect(screen.locator('.xterm-fg-1')).toContainText('日本語')
 
-  await page.keyboard.insertText('日本語')
+  const cdp = await context.newCDPSession(page)
+  await cdp.send('Input.imeSetComposition', {
+    text: 'にほんご',
+    selectionStart: 4,
+    selectionEnd: 4
+  })
+  await expect(screen.locator('.composition-view')).toHaveText('にほんご')
+  expect(host.terminalWrites).toHaveLength(0)
+  await cdp.send('Input.imeSetComposition', {
+    text: '日本語',
+    selectionStart: 3,
+    selectionEnd: 3
+  })
+  await cdp.send('Input.insertText', { text: '日本語' })
+  await cdp.detach()
+  await expect
+    .poll(() =>
+      Buffer.from(host.terminalWrites.flatMap(({ bytes }) => bytes)).toString()
+    )
+    .toBe('日本語')
   await page.keyboard.press('Control+w')
   await expect
     .poll(() =>
@@ -473,4 +493,24 @@ test('integrated terminal keeps explicit sessions, tabs and input isolated', asy
   await panel.getByRole('button', { name: 'Close Terminal' }).click()
   await expect(firstTab).toHaveCount(0)
   await expect(secondTab).toHaveAttribute('aria-selected', 'true')
+  await host.event(page, 'settingsChanged', {
+    preferences: {
+      ...defaultSettings.preferences,
+      theme: 'light',
+      fontSize: 18,
+      locale: 'ja'
+    },
+    recent: []
+  })
+  const localizedScreen = page
+    .getByRole('region', { name: 'ターミナル' })
+    .getByRole('tabpanel')
+  await expect(localizedScreen.locator('textarea')).toHaveAttribute(
+    'aria-label',
+    'ターミナル入力'
+  )
+  await expect(localizedScreen.locator('.xterm-rows')).toHaveCSS(
+    'font-size',
+    '18px'
+  )
 })

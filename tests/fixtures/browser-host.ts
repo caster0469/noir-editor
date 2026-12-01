@@ -68,6 +68,7 @@ export class BrowserHost {
   private settings = structuredClone(defaultSettings)
   private sessions: Session[] = []
   readonly terminalOpens: { page: Page; shell: TerminalSession['shell'] }[] = []
+  readonly terminalReads: { id: number; bytes: number[] }[] = []
   readonly terminalWrites: Parsed<'terminalWrite'>[] = []
   readonly terminalSizes: Parsed<'terminalResize'>[] = []
   readonly closeDecisions: { id: number; close: boolean }[] = []
@@ -167,16 +168,16 @@ export class BrowserHost {
         return success(terminal)
       }
       case 'terminalRead': {
-        const terminal = session.terminals.get(
-          schemas.terminalRead.parse(input)
-        )
-        return terminal
-          ? success({
-              bytes: terminal.bytes.splice(0),
-              dropped: terminal.dropped,
-              ended: terminal.ended
-            })
-          : failure('missing')
+        const id = schemas.terminalRead.parse(input)
+        const terminal = session.terminals.get(id)
+        if (!terminal) return failure('missing')
+        const bytes = terminal.bytes.splice(0)
+        if (bytes.length) this.terminalReads.push({ id, bytes })
+        return success({
+          bytes,
+          dropped: terminal.dropped,
+          ended: terminal.ended
+        })
       }
       case 'terminalWrite': {
         const write = schemas.terminalWrite.parse(input)
