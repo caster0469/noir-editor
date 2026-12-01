@@ -7,6 +7,9 @@ import type {
   EventName,
   Events,
   Operation,
+  Parsed,
+  TerminalOutput,
+  TerminalSession,
   TextContent
 } from '../../src/shared/ipc'
 import { defaultSettings } from '../../src/shared/constants'
@@ -53,11 +56,21 @@ function encoded(content: TextContent) {
   )
 }
 
-type Session = { root?: string; page: Page }
+type MockTerminal = TerminalSession & TerminalOutput
+
+type Session = {
+  root?: string
+  page: Page
+  terminals: Map<number, MockTerminal>
+}
 
 export class BrowserHost {
   private settings = structuredClone(defaultSettings)
   private sessions: Session[] = []
+  readonly terminalOpens: { page: Page; shell: TerminalSession['shell'] }[] = []
+  readonly terminalReads: { id: number; bytes: number[] }[] = []
+  readonly terminalWrites: Parsed<'terminalWrite'>[] = []
+  readonly terminalSizes: Parsed<'terminalResize'>[] = []
   readonly closeDecisions: { id: number; close: boolean }[] = []
 
   constructor(
@@ -66,7 +79,7 @@ export class BrowserHost {
   ) {}
 
   async connect(page: Page) {
-    const session: Session = { page }
+    const session: Session = { page, terminals: new Map() }
     this.sessions.push(session)
     await page.exposeFunction(
       'noirTestInvoke',
@@ -95,6 +108,15 @@ export class BrowserHost {
         (window as unknown as BrowserTestWindow).noirTestEvent(name, payload),
       event
     )
+  }
+
+  terminalOutput(page: Page, id: number, bytes: number[], ended = false) {
+    const terminal = this.sessions
+      .find((session) => session.page === page)
+      ?.terminals.get(id)
+    if (!terminal) throw new Error('Expected a terminal in this window')
+    terminal.bytes.push(...bytes)
+    terminal.ended = ended
   }
 
   private async invoke(session: Session, command: string, args: unknown) {
@@ -127,6 +149,52 @@ export class BrowserHost {
       case 'openFolder':
         session.root = this.project
         return success(project())
+      case 'terminalShells':
+        return session.root ? success(['bash', 'sh']) : failure('outside')
+      case 'terminalOpen': {
+        if (!session.root) return failure('outside')
+        const { shell } = schemas.terminalOpen.parse(input)
+        const terminal = {
+          id: this.terminalOpens.length + 1,
+          shell: shell ?? 'bash'
+        }
+        this.terminalOpens.push({ page: session.page, shell: terminal.shell })
+        session.terminals.set(terminal.id, {
+          ...terminal,
+          bytes: [],
+          dropped: false,
+          ended: false
+        })
+        return success(terminal)
+      }
+      case 'terminalRead': {
+        const id = schemas.terminalRead.parse(input)
+        const terminal = session.terminals.get(id)
+        if (!terminal) return failure('missing')
+        const bytes = terminal.bytes.splice(0)
+        if (bytes.length) this.terminalReads.push({ id, bytes })
+        return success({
+          bytes,
+          dropped: terminal.dropped,
+          ended: terminal.ended
+        })
+      }
+      case 'terminalWrite': {
+        const write = schemas.terminalWrite.parse(input)
+        if (!session.terminals.has(write.id)) return failure('missing')
+        this.terminalWrites.push(write)
+        return success()
+      }
+      case 'terminalResize': {
+        const resize = schemas.terminalResize.parse(input)
+        if (!session.terminals.has(resize.id)) return failure('missing')
+        this.terminalSizes.push(resize)
+        return success()
+      }
+      case 'terminalClose':
+        return session.terminals.delete(schemas.terminalClose.parse(input))
+          ? success()
+          : failure('missing')
       case 'read': {
         const path = schemas.read.parse(input)
         return valid(path) ? success(await document(path)) : failure('outside')

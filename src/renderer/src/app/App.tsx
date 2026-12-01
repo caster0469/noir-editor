@@ -1,9 +1,11 @@
+import { lazy, Suspense } from 'react'
 import {
   AlertCircle,
   Braces,
   FileText,
   Folders,
   Settings2,
+  Terminal,
   X
 } from 'lucide-react'
 import { EditorPane } from '../components/EditorPane'
@@ -14,7 +16,9 @@ import { StatusBar } from '../components/StatusBar'
 import { Welcome } from '../components/Welcome'
 import { execute, run } from '../features/actions'
 import { locale } from '../locales'
-import { setSession, useSession } from '../stores/session'
+import { setSession, toggleTerminal, useSession } from '../stores/session'
+
+const TerminalPanel = lazy(() => import('../components/TerminalPanel'))
 
 export function App() {
   const ready = useSession((state) => state.ready)
@@ -22,6 +26,8 @@ export function App() {
   const project = useSession((state) => state.project)
   const active = useSession((state) => state.active)
   const sidebar = useSession((state) => state.sidebar)
+  const terminalPanel = useSession((state) => state.terminalPanel)
+  const terminalVisible = terminalPanel === 'visible'
   const showSettings = useSession((state) => state.showSettings)
   const error = useSession((state) => state.error)
   const t = locale.t.bind(locale)
@@ -47,6 +53,14 @@ export function App() {
             <FileText />
           </IconButton>
           <IconButton
+            label={t(terminalVisible ? 'terminal.hide' : 'terminal.show')}
+            aria-pressed={terminalVisible}
+            disabled={!ready}
+            onClick={toggleTerminal}
+          >
+            <Terminal />
+          </IconButton>
+          <IconButton
             className="activity-settings"
             label={t('settings')}
             aria-pressed={showSettings}
@@ -56,34 +70,45 @@ export function App() {
           </IconButton>
         </nav>
         {sidebar && <Explorer />}
-        <main className="main-pane">
-          {error && (
-            <div className="error-banner" role="alert">
-              <AlertCircle size={16} />
-              <span>{t(`error.${error}`)}</span>
-              <IconButton
-                label={t('close')}
-                onClick={() => setSession({ error: undefined })}
-              >
-                <X size={14} />
-              </IconButton>
-            </div>
+        <div className="editor-area">
+          <main className="main-pane">
+            {error && (
+              <div className="error-banner" role="alert">
+                <AlertCircle size={16} />
+                <span>{t(`error.${error}`)}</span>
+                <IconButton
+                  label={t('close')}
+                  onClick={() => setSession({ error: undefined })}
+                >
+                  <X size={14} />
+                </IconButton>
+              </div>
+            )}
+            {!ready ? (
+              <div className="empty-editor">{t('initializing')}</div>
+            ) : showSettings ? (
+              <Settings preferences={preferences} />
+            ) : active !== null ? (
+              <EditorPane />
+            ) : project ? (
+              <div className="empty-editor">
+                <Braces size={28} strokeWidth={1.25} />
+                <p>{t('noTab')}</p>
+              </div>
+            ) : (
+              <Welcome recent={recent} />
+            )}
+          </main>
+          {terminalPanel !== 'unopened' && (
+            <Suspense fallback={null}>
+              <TerminalPanel
+                visible={terminalVisible}
+                project={project}
+                preferences={preferences}
+              />
+            </Suspense>
           )}
-          {!ready ? (
-            <div className="empty-editor">{t('initializing')}</div>
-          ) : showSettings ? (
-            <Settings preferences={preferences} />
-          ) : active !== null ? (
-            <EditorPane />
-          ) : project ? (
-            <div className="empty-editor">
-              <Braces size={28} strokeWidth={1.25} />
-              <p>{t('noTab')}</p>
-            </div>
-          ) : (
-            <Welcome recent={recent} />
-          )}
-        </main>
+        </div>
       </div>
       <StatusBar />
     </div>

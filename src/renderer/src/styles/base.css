@@ -559,3 +559,93 @@ svg {
   color: var(--success);
   margin-right: auto;
 }
+
+.editor-area {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.terminal-panel,
+.terminal-screen {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.terminal-panel[hidden],
+.terminal-screen[hidden] {
+  display: none;
+}
+.terminal-panel {
+  flex-shrink: 0;
+  background: var(--editor-background);
+}
+.terminal-divider {
+  flex: 0 0 5px;
+  border-top: 1px solid var(--border);
+  cursor: ns-resize;
+  touch-action: none;
+}
+.terminal-divider:hover {
+  border-color: var(--focus);
+}
+.terminal-toolbar {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  padding: 0 6px 3px;
+  background: var(--sidebar);
+  border-bottom: 1px solid var(--border);
+}
+.terminal-tabs {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.terminal-tabs button {
+  flex: none;
+  padding: 5px 10px;
+  color: var(--secondary);
+  border-bottom: 1px solid transparent;
+}
+.terminal-tabs button[aria-selected='true'] {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--focus);
+}
+.terminal-toolbar select {
+  max-width: 156px;
+  min-width: 0;
+  padding: 2px 5px;
+  border: 1px solid var(--control);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+}
+.terminal-toolbar :disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.terminal-screen {
+  flex: 1;
+}
+.terminal-emulator {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  margin: 5px 6px 4px;
+  font-variant-ligatures: var(--editor-ligatures);
+}
+.terminal-emulator .xterm,
+.terminal-emulator .xterm .xterm-screen {
+  height: 100%;
+}
+.terminal-empty,
+.terminal-notice {
+  padding: 4px 10px;
+  color: var(--secondary);
+}

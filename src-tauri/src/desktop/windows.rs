@@ -3,6 +3,7 @@ use crate::{
     runner::Runner,
     scope::Scope,
     settings::{Settings, SettingsStore},
+    terminal::Terminals,
     watcher::WorkspaceWatcher,
 };
 use serde::Serialize;
@@ -57,6 +58,7 @@ pub struct Session {
     pub files: Mutex<Scope>,
     pub watcher: Mutex<Option<WorkspaceWatcher>>,
     pub runner: Runner,
+    pub terminals: Terminals,
     pub dialog: Mutex<()>,
     pub zoom: Mutex<i8>,
     pub events: Mutex<Option<Channel<Notification>>>,
@@ -275,6 +277,7 @@ pub fn destroyed(window: &Window) {
         .and_then(|mut windows| windows.remove(window.label()));
     if let Some(session) = session {
         session.closed.store(true, Ordering::Release);
+        session.terminals.shutdown();
         session.runner.shutdown();
     }
     if quitting(app) {
@@ -295,6 +298,7 @@ pub fn shutdown(app: &AppHandle) {
     };
     for session in sessions.into_values() {
         session.closed.store(true, Ordering::Release);
+        session.terminals.shutdown();
         session.runner.shutdown();
     }
 }

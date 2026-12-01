@@ -16,6 +16,7 @@ interface Session {
   active: number | null
   cursor: { line: number; column: number }
   sidebar: boolean
+  terminalPanel: 'unopened' | 'visible' | 'hidden'
   showSettings: boolean
   error?: ErrorCode
 }
@@ -30,11 +31,18 @@ export const useSession = create<Session>(() => ({
   active: null,
   cursor: { line: 1, column: 1 },
   sidebar: true,
+  terminalPanel: 'unopened',
   showSettings: false
 }))
 
 export const session = useSession.getState
 export const setSession = useSession.setState
+
+export function toggleTerminal() {
+  setSession(({ terminalPanel }) => ({
+    terminalPanel: terminalPanel === 'visible' ? 'hidden' : 'visible'
+  }))
+}
 
 export function patchTab(id: number, update: (tab: Tab) => Tab) {
   setSession(({ tabs }) => ({

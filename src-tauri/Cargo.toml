@@ -27,6 +27,8 @@ tokio = { version = "1", features = ["sync", "time"] }
 dunce = "1"
 trash = "5"
 sys-locale = "0.3"
+# 0.9 requests an inherited ConPTY cursor, which blocks startup until the display replies.
+portable-pty = "0.8.1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -9,6 +9,7 @@ use crate::{
     runner,
     scope::picked,
     settings::{Locale, Patch, Settings},
+    terminal,
     text::Text,
     watcher::WorkspaceWatcher,
 };
@@ -31,6 +32,12 @@ pub enum Request {
     Bootstrap,
     Project,
     DetectProject,
+    TerminalShells,
+    TerminalOpen(terminal::Open),
+    TerminalRead(u64),
+    TerminalWrite(terminal::Input),
+    TerminalResize(terminal::Resize),
+    TerminalClose(u64),
     OpenFolder,
     OpenRecent(PathBuf),
     OpenFile,
@@ -253,6 +260,24 @@ fn dispatch(
             let root = scope.root.as_deref().ok_or(Error::Outside)?;
             json(project_detection::detect(&scope, root)?)
         }
+        Request::TerminalShells => {
+            let scope = lock(&session.files)?;
+            let root = scope.root.as_deref().ok_or(Error::Outside)?;
+            json(terminal::available(root))
+        }
+        Request::TerminalOpen(input) => {
+            let scope = lock(&session.files)?;
+            let root = scope.root.as_deref().ok_or(Error::Outside)?;
+            scope.verify(root, true, false)?;
+            if !root.metadata()?.is_dir() {
+                return Err(Error::Missing);
+            }
+            json(session.terminals.open(root, input)?)
+        }
+        Request::TerminalRead(id) => json(session.terminals.read(id)?),
+        Request::TerminalWrite(input) => json(session.terminals.write(input)?),
+        Request::TerminalResize(input) => json(session.terminals.resize(input)?),
+        Request::TerminalClose(id) => json(session.terminals.close(id)?),
         Request::OpenFolder => {
             let _dialog = lock(&session.dialog)?;
             let locale = locale(state)?;
@@ -568,6 +593,10 @@ mod tests {
     fn rejects_unknown_operations_fields_and_mismatched_types() {
         for request in [
             r#"{"operation":"shell","input":"run"}"#,
+            r#"{"operation":"terminalOpen","input":{"shell":"/tmp/custom","size":{"cols":80,"rows":24}}}"#,
+            r#"{"operation":"terminalOpen","input":{"size":{"cols":80,"rows":24},"cwd":"/tmp"}}"#,
+            r#"{"operation":"terminalWrite","input":{"id":1,"bytes":[256]}}"#,
+            r#"{"operation":"terminalWrite","input":{"id":1,"bytes":[1],"window":"editor-2"}}"#,
             r#"{"operation":"read","input":5}"#,
             r#"{"operation":"create","input":{"parent":"/demo","name":"item","kind":"file","window":"editor-2"}}"#,
             r#"{"operation":"watch","input":{"directories":[],"files":[],"recursive":true}}"#,

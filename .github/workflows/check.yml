@@ -38,8 +38,12 @@ jobs:
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
       - if: runner.os == 'Linux'
         run: pnpm exec playwright install --with-deps chromium
+      - if: runner.os != 'Linux'
+        run: pnpm exec playwright install chromium
       - if: runner.os == 'Linux'
         run: pnpm test:e2e
+      - if: runner.os != 'Linux'
+        run: pnpm test:e2e --grep "integrated terminal"
       - if: github.event_name != 'workflow_dispatch'
         run: pnpm tauri build --no-bundle -- --locked
       - if: github.event_name == 'workflow_dispatch'

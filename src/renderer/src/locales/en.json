@@ -70,5 +70,34 @@
     "conflict": "The file changed on disk. Reload it or save a copy.",
     "openTarget": "Choose a different name or close the destination tab.",
     "io": "Noir could not complete the operation."
+  },
+  "terminal": {
+    "title": "Terminal",
+    "show": "Show Terminal",
+    "hide": "Hide Terminal",
+    "add": "New Terminal",
+    "close": "Close Terminal",
+    "resize": "Resize Terminal Panel",
+    "shell": "Shell",
+    "defaultShell": "{{shell}} (default)",
+    "copy": "Copy Selection",
+    "paste": "Paste into Terminal",
+    "openProject": "Open a project folder to use the terminal.",
+    "empty": "Select a shell and create a terminal to begin.",
+    "ended": "Shell exited.",
+    "io": "Terminal connection failed.",
+    "clipboard": "Could not access the clipboard.",
+    "input": "Terminal Input",
+    "inputLimit": "Terminal input exceeds the buffer limit.",
+    "dropped": "Some terminal output was omitted because the buffer was full.",
+    "shells": {
+      "sh": "sh",
+      "bash": "Bash",
+      "zsh": "Zsh",
+      "fish": "fish",
+      "cmd": "Command Prompt",
+      "powerShell": "Windows PowerShell",
+      "pwsh": "PowerShell 7"
+    }
   }
 }

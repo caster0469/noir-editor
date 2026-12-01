@@ -13,7 +13,7 @@ import {
 } from '../features/actions'
 import { currentView } from '../features/editors'
 import { localized } from '../locales'
-import { setSession } from '../stores/session'
+import { session, setSession, toggleTerminal } from '../stores/session'
 import '../styles/base.css'
 import { applyTheme } from '../theme/css'
 import { App } from './App'
@@ -49,10 +49,26 @@ const keydown = (event: KeyboardEvent) => {
     event.isComposing ||
     event.keyCode === 229 ||
     currentView()?.composing ||
-    (isMac
-      ? !event.metaKey || event.ctrlKey
-      : !event.ctrlKey || event.metaKey) ||
     event.getModifierState('AltGraph')
+  )
+    return
+  if (
+    event.ctrlKey &&
+    !event.metaKey &&
+    !event.shiftKey &&
+    !event.altKey &&
+    (event.code === 'Backquote' || event.key === '`')
+  ) {
+    if (!session().ready) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (!event.repeat) toggleTerminal()
+    return
+  }
+  if (
+    (event.target instanceof Element &&
+      event.target.closest('.terminal-screen')) ||
+    (isMac ? !event.metaKey || event.ctrlKey : !event.ctrlKey || event.metaKey)
   )
     return
   const physical = event.code.startsWith('Key')

@@ -5,6 +5,7 @@ mod project_detection;
 mod runner;
 mod scope;
 mod settings;
+mod terminal;
 mod text;
 mod watcher;
 
