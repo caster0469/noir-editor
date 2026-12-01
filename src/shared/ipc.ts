@@ -20,10 +20,37 @@ export const textSchema = z.strictObject({
     .optional()
 })
 
+const terminalShell = z.enum([
+  'sh',
+  'bash',
+  'zsh',
+  'fish',
+  'cmd',
+  'powerShell',
+  'pwsh'
+])
+const terminalId = z.number().int().positive()
+const terminalSize = z.strictObject({
+  cols: z.number().int().min(2).max(500),
+  rows: z.number().int().min(1).max(300)
+})
+
 export const schemas = {
   bootstrap: z.undefined(),
   project: z.undefined(),
   detectProject: z.undefined(),
+  terminalShells: z.undefined(),
+  terminalOpen: z.strictObject({
+    shell: terminalShell.nullable(),
+    size: terminalSize
+  }),
+  terminalRead: terminalId,
+  terminalWrite: z.strictObject({
+    id: terminalId,
+    bytes: z.array(z.number().int().min(0).max(255)).min(1).max(8192)
+  }),
+  terminalResize: z.strictObject({ id: terminalId, size: terminalSize }),
+  terminalClose: terminalId,
   openFolder: z.undefined(),
   openRecent: path,
   openFile: z.undefined(),
@@ -108,10 +135,24 @@ export type Command =
   | 'toggleSidebar'
   | 'preferences'
 
+export type TerminalShell = z.infer<typeof terminalShell>
+export type TerminalSession = { id: number; shell: TerminalShell }
+export type TerminalOutput = {
+  bytes: number[]
+  dropped: boolean
+  ended: boolean
+}
+
 export interface Responses {
   bootstrap: Settings
   project: Project | null
   detectProject: ProjectDetection
+  terminalShells: TerminalShell[]
+  terminalOpen: TerminalSession
+  terminalRead: TerminalOutput
+  terminalWrite: void
+  terminalResize: void
+  terminalClose: void
   openFolder: Project | null
   openRecent: Project
   openFile: Document | null

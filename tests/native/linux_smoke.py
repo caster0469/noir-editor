@@ -98,6 +98,7 @@ def main():
             until(lambda: driver.js("return document.querySelector('.welcome h1')?.textContent"), "Noir never reached the welcome screen")
             first_window = driver.handle()
             assert driver.operation("read", str(file)) == {"ok": False, "error": "outside"}
+            assert driver.operation("terminalOpen", {"size": {"cols": 80, "rows": 24}}) == {"ok": False, "error": "outside"}
             assert driver.operation("settings", {"locale": "en"})["ok"]
             until(lambda: driver.click(".welcome-actions button", "Open FolderCtrl ⇧ O"), "The Open Folder button did not appear")
             # The GTK chooser is outside the WebView and is operated through X11.
@@ -117,6 +118,22 @@ def main():
             assert driver.operation("read", str(file))["value"]["eol"] == "crlf"
             first_xid = xdo("search", "--onlyvisible", "--name", "^Noir$").splitlines()[-1]
             xdo("windowfocus", "--sync", first_xid)
+            xdo("key", "--clearmodifiers", "ctrl+grave")
+            until(lambda: driver.js("""
+                const button = document.querySelector('button[aria-label="New Terminal"]');
+                if (!button || button.disabled) return false;
+                button.click();
+                return true;
+            """), "The integrated terminal could not be started")
+            until(lambda: driver.js("return document.activeElement?.matches('.xterm-helper-textarea')"),
+                  "The terminal input did not receive focus")
+            xdo("type", "--clearmodifiers", r"printf '\033[31m%s%s\033[0m\n' noir-pty -ready")
+            xdo("key", "--clearmodifiers", "Return")
+            until(lambda: driver.js("""
+                return [...document.querySelectorAll('.xterm-rows .xterm-fg-1')]
+                  .some((element) => element.textContent.includes('noir-pty-ready'));
+            """), "The native terminal did not display ANSI shell output")
+            xdo("key", "--clearmodifiers", "ctrl+grave")
             driver.js("document.querySelector('.cm-content').focus()")
             xdo("key", "--clearmodifiers", "ctrl+Home", "End")
             xdo("type", "--clearmodifiers", " // saved")
@@ -139,10 +156,12 @@ def main():
             driver.switch(handles[0])
             until(lambda: driver.js("return document.querySelector('.welcome h1')?.textContent"), "Second window did not reach the welcome screen")
             assert driver.operation("read", str(file)) == {"ok": False, "error": "outside"}
+            assert driver.operation("terminalRead", 1) == {"ok": False, "error": "missing"}
             assert driver.operation("settings", {"theme": "light"})["ok"]
             driver.switch(first_window)
             until(lambda: driver.js("return document.documentElement.dataset.theme === 'light'"), "Settings did not propagate")
             assert "pending" in driver.js("return document.querySelector('.cm-content').textContent")
+            assert driver.operation("terminalClose", 1)["ok"]
             if args.check_window_close:
                 xdo("windowactivate", "--sync", first_xid)
                 known_windows = set(xdo("search", "--onlyvisible", "--name", "^Noir$").splitlines())

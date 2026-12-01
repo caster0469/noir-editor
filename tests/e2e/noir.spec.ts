@@ -385,3 +385,92 @@ test('applies theme and typography in a live editor without losing selection or 
   await expect(content).not.toContainText('にほんご')
   await cdp.detach()
 })
+
+test('integrated terminal keeps explicit sessions, tabs and input isolated', async ({
+  context
+}) => {
+  const page = await ready(firstPage)
+  await page.keyboard.press('Control+Backquote')
+  const panel = page.getByRole('region', { name: 'Terminal' })
+  const add = panel.getByRole('button', { name: 'New Terminal' })
+  await expect(add).toBeDisabled()
+  await page.keyboard.press('Control+Backquote')
+  await pickFolder(page)
+  await page.keyboard.press('Control+Backquote')
+  await expect(panel.getByRole('combobox', { name: 'Shell' })).toHaveValue(
+    'bash'
+  )
+  expect(host.terminalOpens).toHaveLength(0)
+
+  await add.click()
+  const firstTab = panel.getByRole('tab', { name: 'Bash 1' })
+  const screen = panel.getByRole('tabpanel')
+  const keyboard = screen.locator('textarea')
+  await expect(firstTab).toHaveAttribute('aria-selected', 'true')
+  await expect(keyboard).toBeFocused()
+  const data = Array.from(Buffer.from('\x1b[31m日本語\x1b[0m'))
+  host.terminalOutput(page, 1, data.slice(0, 6))
+  // Force a separate read between the fragments of the first UTF-8 character.
+  await expect
+    .poll(() => host.terminalSizes.some(({ id }) => id === 1))
+    .toBe(true)
+  host.terminalOutput(page, 1, data.slice(6))
+  await expect(screen.locator('.xterm-rows')).toContainText('日本語')
+  await expect(screen.locator('.xterm-fg-1')).toContainText('日本語')
+
+  await page.keyboard.insertText('日本語')
+  await page.keyboard.press('Control+w')
+  await expect
+    .poll(() =>
+      Buffer.from(host.terminalWrites.flatMap(({ bytes }) => bytes)).toString()
+    )
+    .toBe('日本語\x17')
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.evaluate(() => navigator.clipboard.writeText('貼り付け'))
+  await panel.getByRole('button', { name: 'Paste into Terminal' }).click()
+  await expect
+    .poll(() =>
+      Buffer.from(host.terminalWrites.flatMap(({ bytes }) => bytes)).toString()
+    )
+    .toBe('日本語\x17貼り付け')
+
+  const divider = panel.getByRole('separator')
+  const height = await divider.getAttribute('aria-valuenow')
+  const sizes = host.terminalSizes.length
+  await divider.press('ArrowUp')
+  await divider.press('ArrowUp')
+  await expect(divider).not.toHaveAttribute('aria-valuenow', height ?? '')
+  await expect.poll(() => host.terminalSizes.length).toBeGreaterThan(sizes)
+
+  await panel.getByRole('combobox', { name: 'Shell' }).selectOption('sh')
+  await add.click()
+  const secondTab = panel.getByRole('tab', { name: 'sh 2' })
+  await expect(secondTab).toHaveAttribute('aria-selected', 'true')
+  await expect(screen.locator('.xterm-rows')).not.toContainText('日本語')
+  await secondTab.press('ArrowLeft')
+  await expect(firstTab).toBeFocused()
+  await expect(screen.locator('.xterm-rows')).toContainText('日本語')
+
+  await page.keyboard.press('Control+Backquote')
+  await expect(panel).toBeHidden()
+  await page.keyboard.press('Control+Backquote')
+  await expect(screen.locator('.xterm-rows')).toContainText('日本語')
+
+  const other = await context.newPage()
+  await host.connect(other)
+  await ready(other)
+  await pickFolder(other)
+  await other.keyboard.press('Control+Backquote')
+  await expect(other.getByRole('tabpanel')).toHaveCount(0)
+  expect(host.terminalOpens.map(({ shell }) => shell)).toEqual(['bash', 'sh'])
+
+  await firstTab.click()
+  host.terminalOutput(page, 1, [], true)
+  await expect(screen.getByRole('status')).toHaveText('Shell exited.')
+  const written = host.terminalWrites.length
+  await keyboard.press('a')
+  expect(host.terminalWrites).toHaveLength(written)
+  await panel.getByRole('button', { name: 'Close Terminal' }).click()
+  await expect(firstTab).toHaveCount(0)
+  await expect(secondTab).toHaveAttribute('aria-selected', 'true')
+})
