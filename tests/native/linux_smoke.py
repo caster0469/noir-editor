@@ -96,6 +96,19 @@ def main():
         driver = WebDriver(args.driver, args.application.resolve())
         try:
             until(lambda: driver.js("return document.querySelector('.welcome h1')?.textContent"), "Noir never reached the welcome screen")
+            # Exercise the real Tauri ACL: valid calls must reach Rust, not be denied by IPC.
+            detected = driver.js("""
+              const done = arguments[0];
+              window.__TAURI_INTERNALS__.invoke('detect_environment', {tool: 'node', refresh: false})
+                .then(value => done({value}), error => done({error: String(error)}));
+            """, asynchronous=True)
+            assert "value" in detected, detected
+            rejected = driver.js("""
+              const done = arguments[0];
+              window.__TAURI_INTERNALS__.invoke('open_local_url', {id: 1, url: 'https://example.com'})
+                .then(() => done('unexpected success'), error => done(String(error)));
+            """, asynchronous=True)
+            assert rejected == "invalid", rejected
             first_window = driver.handle()
             assert driver.operation("read", str(file)) == {"ok": False, "error": "outside"}
             assert driver.operation("terminalOpen", {"size": {"cols": 80, "rows": 24}}) == {"ok": False, "error": "outside"}

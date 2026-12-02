@@ -250,3 +250,56 @@ fn watches_open_files_across_atomic_replacement_without_reporting_neighbors() ->
     assert!(receive.recv_timeout(Duration::from_secs(3)).is_err());
     Ok(())
 }
+
+#[test]
+fn every_native_ipc_handler_has_editor_permission() {
+    use std::collections::BTreeSet;
+    let source = include_str!("desktop/mod.rs");
+    let handler = source
+        .split("tauri::generate_handler![")
+        .nth(1)
+        .unwrap()
+        .split(']')
+        .next()
+        .unwrap();
+    let commands: BTreeSet<_> = handler
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(|name| name.strip_prefix("commands::").expect("unexpected handler"))
+        .collect();
+    let manifest = include_str!("../build.rs");
+    let entries = manifest
+        .split(".commands(&[")
+        .nth(1)
+        .unwrap()
+        .split(']')
+        .next()
+        .unwrap();
+    let registered: BTreeSet<_> = entries
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(|name| name.trim_matches('"'))
+        .collect();
+    assert_eq!(
+        commands, registered,
+        "AppManifest must register every IPC handler"
+    );
+    let capability: serde_json::Value =
+        serde_json::from_str(include_str!("../capabilities/editor.json")).unwrap();
+    let permissions: BTreeSet<_> = capability["permissions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry.as_str().unwrap().to_owned())
+        .collect();
+    let expected: BTreeSet<_> = commands
+        .iter()
+        .map(|name| format!("allow-{}", name.replace('_', "-")))
+        .collect();
+    assert_eq!(
+        permissions, expected,
+        "editor capability must allow exactly the registered IPC handlers"
+    );
+}

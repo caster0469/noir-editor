@@ -80,21 +80,101 @@ pub async fn open_local_url(window: WebviewWindow, id: u64, url: String) -> Resu
         if !session.runner.process(id)?.can_open_url() {
             return Err(Error::Access);
         }
-        #[cfg(target_os = "macos")]
-        let mut command = std::process::Command::new("/usr/bin/open");
-        #[cfg(target_os = "linux")]
-        let mut command = std::process::Command::new("xdg-open");
-        #[cfg(target_os = "windows")]
-        let mut command = {
-            let mut command = std::process::Command::new("rundll32.exe");
-            command.arg("url.dll,FileProtocolHandler");
-            command
-        };
-        command.arg(url.as_str()).spawn().map_err(|_| Error::Io)?;
-        Ok(())
+        open_in_browser(&url)
     })
     .await
     .map_err(|_| Error::Io)?
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn open_in_browser(url: &tauri::Url) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    let mut command = std::process::Command::new("/usr/bin/open");
+    #[cfg(target_os = "linux")]
+    let mut command = std::process::Command::new("xdg-open");
+    command.arg(url.as_str());
+    launch_browser_command(&mut command)
+}
+
+// Some launchers stay alive for the browser's lifetime. Detect immediate failures,
+// but release the IPC call and reap the child if it continues running.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn launch_browser_command(command: &mut std::process::Command) -> Result<()> {
+    use std::time::{Duration, Instant};
+    let mut child = command.spawn().map_err(|_| Error::Io)?;
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                return if status.success() {
+                    Ok(())
+                } else {
+                    Err(Error::Io)
+                };
+            }
+            Err(_) => {
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+                return Err(Error::Io);
+            }
+            Ok(None) if Instant::now() >= deadline => {
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+                return Ok(());
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn open_in_browser(url: &tauri::Url) -> Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+    let value: Vec<u16> = std::ffi::OsStr::new(url.as_str())
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
+    // ShellExecuteW uses the system's configured URL handler and returns an error code <= 32.
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            value.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if result as isize <= 32 {
+        Err(Error::Io)
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+mod browser_tests {
+    use super::*;
+    #[test]
+    fn launcher_reports_spawn_and_exit_failures() {
+        assert!(
+            launch_browser_command(&mut std::process::Command::new(
+                "/noir-missing-browser-launcher"
+            ))
+            .is_err()
+        );
+        assert!(
+            launch_browser_command(std::process::Command::new("/bin/sh").args(["-c", "exit 17"]))
+                .is_err()
+        );
+        assert!(
+            launch_browser_command(std::process::Command::new("/bin/sh").args(["-c", "exit 0"]))
+                .is_ok()
+        );
+    }
 }
 
 #[tauri::command]
