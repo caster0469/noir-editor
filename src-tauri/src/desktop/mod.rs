@@ -1,5 +1,6 @@
 mod commands;
 mod menu;
+mod preview;
 mod windows;
 
 use crate::settings::{Locale, SettingsStore};
@@ -25,6 +26,7 @@ pub fn run() -> tauri::Result<()> {
             commands::subscribe,
             commands::project_process,
             commands::open_local_url,
+            commands::live_preview,
             commands::detect_environment
         ])
         .setup(|app| {

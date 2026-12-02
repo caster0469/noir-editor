@@ -3,6 +3,7 @@ import { projectProcessRequestSchema, schemas } from '../../../shared/ipc'
 import type {
   EnvironmentDetection,
   RequiredTool,
+  PreviewRequest,
   ProjectProcessRequest,
   ProjectProcessResponse,
   ErrorCode,
@@ -123,4 +124,10 @@ export function projectProcess(
 
 export function openLocalUrl(id: number, url: string): Promise<Result<void>> {
   return runnerCall('open_local_url', { id, url })
+}
+
+export function livePreview(
+  request: PreviewRequest
+): Promise<Result<number | null>> {
+  return runnerCall('live_preview', { request })
 }

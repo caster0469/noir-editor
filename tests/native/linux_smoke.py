@@ -80,11 +80,76 @@ def xdo(*args):
     return subprocess.check_output(["xdotool", *args], text=True, timeout=15).strip()
 
 
+def check_preview(driver, workspace):
+    def observed():
+        path = workspace / "observed.jsonl"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def hosts(visible=False):
+        args = ["xdotool", "search"] + (["--onlyvisible"] if visible else []) + ["--name", "^Noir · http://"]
+        return subprocess.run(args, capture_output=True, text=True, check=False).stdout.splitlines()
+
+    def button(text):
+        return driver.click(".run-manager button:not(:disabled)", text)
+
+    driver.js("""document.querySelector('button[aria-label="Run Manager"]').click()""")
+    assert not hosts() and not observed()
+    editor = xdo("search", "--onlyvisible", "--name", "^Noir$").splitlines()[-1]
+    until(lambda: button("Run"), "Run did not become available")
+    dialog = until(lambda: set(xdo("search", "--onlyvisible", "--name", "^Noir$").splitlines()) - {editor},
+                   "No confirmation for fixture command")
+    xdo("windowfocus", "--sync", dialog.pop())
+    xdo("key", "--clearmodifiers", "alt+y")
+    until(lambda: driver.js("return !!document.querySelector('.run-command option[value^=http]')"), "No fixture URL")
+    assert not hosts() and not observed()
+    assert button("Show preview")
+    host = until(lambda: hosts(True), "Native preview did not open")[0]
+    first = until(lambda: next((r for r in observed() if "ipc" in r), None), "No preview page report")
+    assert first["ipc"] in ("denied", "unavailable") and first["visits"] == "1", first
+    until(lambda: any("redirect" in r for r in observed()), "No redirect attempt")
+    assert driver.operation("project")["ok"], "Editor lost IPC while preview was open"
+    # The fixture is the first Run in this fresh application instance.
+    url = driver.js("return document.querySelector('.run-command option[value^=http]').value")
+    def preview(request):
+        return driver.js("""
+          const [request, done] = arguments;
+          window.__TAURI_INTERNALS__.invoke('live_preview', {request}).then(done, error => done(String(error)));
+        """, request, asynchronous=True)
+    token = preview({"operation": "show", "id": 1, "url": url})
+    assert isinstance(token, int), token
+    first_window = driver.handle()
+    known = set(driver.handles())
+    assert driver.operation("newWindow")["ok"]
+    second = until(lambda: set(driver.handles()) - known, "No second editor")
+    driver.switch(second.pop())
+    until(lambda: driver.js("return !!document.querySelector('.welcome h1')"), "Second editor was not ready")
+    assert preview({"operation": "destroy", "token": token}) == "missing"
+    assert preview({"operation": "show", "id": 1, "url": url}) == "missing"
+    driver.switch(first_window)
+    assert hosts(True) == [host]
+    xdo("windowsize", "--sync", host, "620", "420")
+    until(lambda: any(int(r.get("width", 10000)) < int(first["width"]) for r in observed()), "Child did not resize")
+    assert button("Hide preview")
+    until(lambda: not hosts(True), "Preview stayed visible")
+    assert button("Show preview")
+    until(lambda: hosts(True) == [host], "Show did not reuse the hidden preview")
+    assert button("Reload preview")
+    until(lambda: any(r.get("visits") == "2" for r in observed()), "Reload did not reuse the private store")
+    assert button("Close preview")
+    until(lambda: not hosts(), "Preview was not destroyed")
+    assert button("Show preview")
+    until(lambda: sum(r.get("visits") == "1" for r in observed()) == 2, "New preview reused old storage")
+    assert button("Stop")
+    until(lambda: not hosts(), "Run termination did not destroy its preview")
+    assert not [r for r in observed() if "unexpected" in r], observed()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("application", type=Path)
     parser.add_argument("--driver", default="http://127.0.0.1:4444")
     parser.add_argument("--check-window-close", action="store_true", help="Exercise Alt+F4 using an X11 window manager")
+    parser.add_argument("--preview-only", action="store_true", help="Run the child WebView regression with a local HTTP fixture")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="noir-native-") as temporary:
         workspace = Path(temporary).resolve() / "workspace"
@@ -92,9 +157,11 @@ def main():
         file = workspace / "main.ts"
         outside = workspace.parent / "outside.txt"
         file.write_bytes('\ufeffconst title = "日本語";\r\n'.encode())
+        if args.preview_only:
+            (workspace / "preview.mjs").write_bytes(Path(__file__).with_name("preview.mjs").read_bytes())
         (workspace / "package.json").write_text(json.dumps({
             "packageManager": "npm@11.0.0",
-            "scripts": {"dev": "node main.ts", "test": "node --check main.ts"},
+            "scripts": {"dev": "node preview.mjs" if args.preview_only else "node main.ts", "test": "node --check main.ts"},
         }), encoding="utf8")
         outside.write_text("private", encoding="utf8")
         driver = WebDriver(args.driver, args.application.resolve())
@@ -129,6 +196,10 @@ def main():
             xdo("type", "--clearmodifiers", str(workspace))
             xdo("key", "--clearmodifiers", "End", "Return")
             until(lambda: driver.click(".tree button", file.name), "The chosen folder did not open")
+            if args.preview_only:
+                check_preview(driver, workspace)
+                print("Native preview smoke passed")
+                return
             document = until(lambda: driver.js("return document.querySelector('.cm-content')?.textContent"), "The editor did not mount")
             assert "日本語" in document
             project = driver.operation("detectProject")["value"]
@@ -160,8 +231,8 @@ def main():
             xdo("type", "--clearmodifiers", r"printf '\033[31m%s%s\033[0m\n' noir-pty -ready")
             xdo("key", "--clearmodifiers", "Return")
             until(lambda: driver.js("""
-                return [...document.querySelectorAll('.xterm-rows .xterm-fg-1')]
-                  .some((element) => element.textContent.includes('noir-pty-ready'));
+                return [...document.querySelectorAll('.xterm-rows > div')].some((row) =>
+                  [...row.querySelectorAll('.xterm-fg-1')].map(span => span.textContent).join('').includes('noir-pty-ready'));
             """), "The native terminal did not display ANSI shell output")
             xdo("key", "--clearmodifiers", "ctrl+grave")
             driver.js("document.querySelector('.cm-content').focus()")

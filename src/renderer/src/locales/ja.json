@@ -157,6 +157,14 @@
       "node": "Node.js",
       "express": "Express",
       "cloudflareWorkers": "Cloudflare Workers"
+    },
+    "showPreview": "プレビューを表示",
+    "previewFallback": "内蔵プレビューを利用できない場合は外部ブラウザーで開きます。",
+    "externalPreview": "内蔵プレビューを利用できないため、外部ブラウザーで開きました。",
+    "previewActions": {
+      "hide": "プレビューを隠す",
+      "reload": "プレビューを再読み込み",
+      "destroy": "プレビューを閉じる"
     }
   }
 }

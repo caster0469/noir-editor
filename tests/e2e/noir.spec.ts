@@ -667,6 +667,7 @@ test('Run Manager detects on demand and streams the explicitly selected command'
       elapsedMs: 0
     }
     let finish: (() => void) | undefined
+    let denyPreview = true
     let approved = false
     browser.noirTestInvoke = async (command, args) => {
       const { request } = (args ?? {}) as {
@@ -689,6 +690,23 @@ test('Run Manager detects on demand and streams the explicitly selected command'
             ]
           }
         }
+      }
+      if (command === 'live_preview') {
+        const { request } = args as {
+          request: import('../../src/shared/ipc').PreviewRequest
+        }
+        await browser.recordRunnerRequest(`preview:${request.operation}`)
+        if (request.operation === 'show') {
+          if (denyPreview) {
+            denyPreview = false
+            throw 'access'
+          }
+          if (request.url.includes('8787')) throw 'unsupported'
+          if (!approved || request.id !== status.id) throw 'access'
+          return 42
+        }
+        if (request.token !== 42) throw 'missing'
+        return request.operation === 'destroy' ? null : 42
       }
       if (command === 'open_local_url') {
         await browser.recordRunnerRequest(
@@ -797,9 +815,39 @@ test('Run Manager detects on demand and streams the explicitly selected command'
   expect(requests).toEqual(['detectProject', 'run:start', 'run:start'])
   const localUrl = manager.getByLabel('Local URL')
   await expect(localUrl.locator('option')).toHaveCount(2)
+  const showPreview = manager.getByRole('button', { name: 'Show preview' })
+  const reload = manager.getByRole('button', { name: 'Reload preview' })
+  await showPreview.click()
+  await expect(manager.getByRole('alert')).toBeVisible()
+  expect(requests.at(-1)).toBe('preview:show')
+  await expect(reload).toHaveCount(0)
+  await showPreview.click()
+  await reload.click()
+  await manager.getByRole('button', { name: 'Hide preview' }).click()
+  await showPreview.click()
+  await manager.getByRole('button', { name: 'Close preview' }).click()
+  await expect(reload).toHaveCount(0)
+  expect(requests.slice(-5)).toEqual([
+    'preview:show',
+    'preview:reload',
+    'preview:hide',
+    'preview:show',
+    'preview:destroy'
+  ])
   await localUrl.selectOption('http://127.0.0.1:8787/')
   await manager.getByRole('button', { name: 'Open in browser' }).click()
   expect(requests.at(-1)).toBe('open:http://127.0.0.1:8787/')
+
+  await showPreview.click()
+  await expect(
+    manager.getByText(
+      'The built-in preview is unavailable. Opened in your browser.'
+    )
+  ).toBeVisible()
+  expect(requests.slice(-2)).toEqual([
+    'preview:show',
+    'open:http://127.0.0.1:8787/'
+  ])
 
   const panels = page.getByRole('group', { name: 'Bottom panel' })
   await panels.getByRole('button', { name: 'Terminal' }).click()

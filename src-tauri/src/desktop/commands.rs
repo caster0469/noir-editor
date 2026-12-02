@@ -1,5 +1,5 @@
 use super::{
-    menu,
+    menu, preview,
     windows::{self, Notification, Session, State, lock},
 };
 use crate::{
@@ -73,13 +73,33 @@ pub async fn detect_environment(
 }
 
 #[tauri::command]
+pub async fn live_preview(window: WebviewWindow, request: preview::Request) -> Result<Option<u64>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = windows::verified_session(&window)?;
+        preview::control(&window, &session, request)
+    })
+    .await
+    .map_err(|_| Error::Io)?
+}
+
+pub(super) fn run_target(
+    session: &Session,
+    id: u64,
+    input: &str,
+) -> Result<(tauri::Url, std::sync::Arc<runner::Process>)> {
+    let url = runner::local_url(input)?;
+    let process = session.runner.process(id)?;
+    if !process.can_open_url() {
+        return Err(Error::Access);
+    }
+    Ok((url, process))
+}
+
+#[tauri::command]
 pub async fn open_local_url(window: WebviewWindow, id: u64, url: String) -> Result<()> {
     tauri::async_runtime::spawn_blocking(move || {
         let session = windows::verified_session(&window)?;
-        let url = runner::local_url(&url)?;
-        if !session.runner.process(id)?.can_open_url() {
-            return Err(Error::Access);
-        }
+        let (url, _) = run_target(&session, id, &url)?;
         open_in_browser(&url)
     })
     .await

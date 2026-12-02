@@ -507,6 +507,11 @@ pub fn local_url(input: &str) -> Result<tauri::Url> {
 }
 
 impl Process {
+    pub async fn wait_until_inactive(&self) {
+        let mut updates = self.updates.subscribe();
+        let _ = updates.wait_for(|()| !self.can_open_url()).await;
+    }
+
     pub fn can_open_url(&self) -> bool {
         self.action == CommandKind::Run && self.status().state == State::Running
     }
