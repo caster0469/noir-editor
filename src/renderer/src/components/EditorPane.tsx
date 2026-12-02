@@ -7,7 +7,7 @@ import { locale } from '../locales'
 import { useSession } from '../stores/session'
 import { IconButton } from './IconButton'
 
-export function EditorPane() {
+export default function EditorPane() {
   const tabs = useSession((state) => state.tabs)
   const active = useSession((state) => state.active)
   const project = useSession((state) => state.project)

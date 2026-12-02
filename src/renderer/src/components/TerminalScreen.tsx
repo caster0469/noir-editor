@@ -3,7 +3,7 @@ import { Terminal } from '@xterm/xterm'
 import type { TerminalSession } from '../../../shared/ipc'
 import type { Preferences } from '../../../shared/settings'
 import { useEffect, useRef, useState } from 'react'
-import { unwrap } from '../features/client'
+import { clientError, unwrap } from '../features/client'
 import {
   terminalChunk,
   terminalInputLimit,
@@ -56,7 +56,6 @@ export function TerminalScreen({
 
     let disposed = false
     let ended = false
-    let timer: ReturnType<typeof setTimeout> | undefined
     const encoder = new TextEncoder()
     const queue: Uint8Array[] = []
     let pending = 0
@@ -152,41 +151,36 @@ export function TerminalScreen({
       return true
     })
 
-    const poll = async () => {
+    const readOutput = async () => {
       try {
-        const output = await unwrap(noir.terminalRead(id))
-        if (disposed) return
-        if (output.dropped) {
-          terminal.reset()
-          setNotice('dropped')
-        }
-        const next = () => {
+        while (!disposed) {
+          const output = await unwrap(noir.terminalRead(id))
           if (disposed) return
+          if (output.dropped) {
+            terminal.reset()
+            setNotice('dropped')
+          }
+          if (output.bytes.length) {
+            await new Promise<void>((resolve) => {
+              terminal.write(Uint8Array.from(output.bytes), resolve)
+            })
+            if (disposed) return
+          }
           if (output.ended) {
             ended = true
             terminal.options.disableStdin = true
             queue.length = 0
             setNotice('ended')
-          } else {
-            const delay = output.bytes.length
-              ? 0
-              : host.getClientRects().length
-                ? 35
-                : 160
-            timer = setTimeout(() => void poll(), delay)
+            return
           }
         }
-        if (output.bytes.length)
-          terminal.write(Uint8Array.from(output.bytes), next)
-        else next()
-      } catch {
-        if (!disposed) setNotice('io')
+      } catch (error) {
+        if (!disposed && clientError(error) !== 'missing') setNotice('io')
       }
     }
-    void poll()
+    void readOutput()
     return () => {
       disposed = true
-      clearTimeout(timer)
       screens.delete(id)
       view.current = null
       terminal.dispose()

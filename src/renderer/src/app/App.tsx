@@ -9,7 +9,6 @@ import {
   Terminal,
   X
 } from 'lucide-react'
-import { EditorPane } from '../components/EditorPane'
 import { Explorer } from '../components/Explorer'
 import { IconButton } from '../components/IconButton'
 import { Settings } from '../components/Settings'
@@ -19,6 +18,7 @@ import { execute, run } from '../features/actions'
 import { locale } from '../locales'
 import { setSession, toggleTerminal, useSession } from '../stores/session'
 
+const EditorPane = lazy(() => import('../components/EditorPane'))
 const RunManager = lazy(() => import('../components/RunManager'))
 const TerminalPanel = lazy(() => import('../components/TerminalPanel'))
 
@@ -127,7 +127,9 @@ export function App() {
             ) : showSettings ? (
               <Settings preferences={preferences} />
             ) : active !== null ? (
-              <EditorPane />
+              <Suspense fallback={null}>
+                <EditorPane />
+              </Suspense>
             ) : project ? (
               <div className="empty-editor">
                 <Braces size={28} strokeWidth={1.25} />

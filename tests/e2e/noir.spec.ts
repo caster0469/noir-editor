@@ -523,6 +523,7 @@ test('integrated terminal keeps explicit sessions, tabs and input isolated', asy
   const keyboard = screen.locator('textarea')
   await expect(firstTab).toHaveAttribute('aria-selected', 'true')
   await expect(keyboard).toBeFocused()
+  await expect.poll(() => host.terminalReadCalls).toEqual([1])
   const data = Array.from(Buffer.from('\x1b[31m日本語\x1b[0m'))
   host.terminalOutput(page, 1, data.slice(0, 6))
   // Force a separate read between the fragments of the first UTF-8 character.
@@ -532,6 +533,7 @@ test('integrated terminal keeps explicit sessions, tabs and input isolated', asy
   host.terminalOutput(page, 1, data.slice(6))
   await expect(screen.locator('.xterm-rows')).toContainText('日本語')
   await expect(screen.locator('.xterm-fg-1')).toContainText('日本語')
+  await expect.poll(() => host.terminalReadCalls).toEqual([1, 1, 1])
 
   const cdp = await context.newCDPSession(page)
   await cdp.send('Input.imeSetComposition', {

@@ -1,3 +1,5 @@
+import { redo, undo } from '@codemirror/commands'
+import { openSearchPanel } from '@codemirror/search'
 import { EditorSelection, EditorState } from '@codemirror/state'
 import type { StateEffect } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
@@ -87,6 +89,17 @@ export function mountEditor(parent: HTMLElement, label: string) {
 export const getState = (id: number) => states.get(id)
 export const currentView = () => view
 export const removeState = (id: number) => states.delete(id)
+
+export function executeCommand(command: 'undo' | 'redo' | 'find' | 'replace') {
+  if (!view || view.composing) return
+  if (command === 'undo') undo(view)
+  else if (command === 'redo') redo(view)
+  else if (openSearchPanel(view) && command === 'replace') {
+    view.dom
+      .querySelector<HTMLInputElement>('.cm-search input[name="replace"]')
+      ?.focus()
+  }
+}
 
 function applyState(id: number, next: EditorState) {
   states.set(id, next)

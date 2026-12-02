@@ -1,6 +1,4 @@
 import { noir } from '../services/platform'
-import { redo, undo } from '@codemirror/commands'
-import { openSearchPanel } from '@codemirror/search'
 import type { Command, Document, Entry, Project } from '../../../shared/ipc'
 import type { Preferences, Settings } from '../../../shared/settings'
 import { locale } from '../locales'
@@ -9,20 +7,13 @@ import { contentOf, sameContent } from '../stores/tabs'
 import type { Tab } from '../stores/tabs'
 import { applyTheme } from '../theme/css'
 import { clientError, unwrap, within } from './client'
-import {
-  activate,
-  addState,
-  applyPreferences,
-  currentView,
-  getState,
-  removeState,
-  renameState,
-  replaceState
-} from './editors'
 
+let editor: typeof import('./editors') | undefined
 let nextTab = 0
 let tail = Promise.resolve()
 const watching = new Set<string>()
+
+export const editorComposing = () => editor?.currentView()?.composing
 
 export function run(action: () => Promise<void> | void, clearError = true) {
   const next = tail
@@ -48,7 +39,7 @@ export async function applySettings(settings: Settings) {
         settings.preferences[key as keyof Preferences]
     )
   ) {
-    applyPreferences(settings.preferences)
+    editor?.applyPreferences(settings.preferences)
   }
   setSession({ settings })
 }
@@ -129,10 +120,11 @@ async function setProject(project: Project | null) {
   }
 }
 
-function addTab(file: Document) {
+async function addTab(file: Document) {
+  const editors = (editor ??= await import('./editors'))
   const locked = session().tabs.find((tab) => tab.file.path === file.path)
   if (locked) {
-    activate(locked.id)
+    editors.activate(locked.id)
     return
   }
   if (session().tabs.length >= 1000) {
@@ -140,7 +132,7 @@ function addTab(file: Document) {
     return
   }
   const id = ++nextTab
-  const { doc } = addState(id, file)
+  const { doc } = editors.addState(id, file)
   setSession(({ tabs }) => ({
     tabs: [
       ...tabs,
@@ -155,14 +147,14 @@ function addTab(file: Document) {
       }
     ]
   }))
-  activate(id)
+  editors.activate(id)
 }
 
 export async function openPath(path: string) {
   const tab = session().tabs.find((entry) => entry.file.path === path)
-  if (tab) activate(tab.id)
+  if (tab) editor?.activate(tab.id)
   else {
-    addTab(await unwrap(noir.read(path)))
+    await addTab(await unwrap(noir.read(path)))
     await syncWatch()
   }
 }
@@ -170,7 +162,7 @@ export async function openPath(path: string) {
 async function pickFile() {
   const file = await unwrap(noir.openFile(undefined))
   if (file) {
-    addTab(file)
+    await addTab(file)
     await syncWatch()
   }
 }
@@ -188,7 +180,7 @@ export async function setup() {
 
 async function saveTab(id: number, copy = false) {
   const tab = session().tabs.find((entry) => entry.id === id)
-  const doc = getState(id)?.doc
+  const doc = editor?.getState(id)?.doc
   if (!tab || !doc) return true
   if (!copy && !tab.dirty) return true
   const content = contentOf(tab, doc)
@@ -217,7 +209,7 @@ async function saveTab(id: number, copy = false) {
   }
   if (!saved) return false
   const savedFile = saved
-  const now = getState(id)?.doc
+  const now = editor?.getState(id)?.doc
   patchTab(id, (current) => {
     const dirty = !!now && !sameContent(doc, now)
     return {
@@ -232,7 +224,7 @@ async function saveTab(id: number, copy = false) {
     }
   })
   if (copy) {
-    renameState(id, savedFile.name)
+    editor?.renameState(id, savedFile.name)
     await syncWatch()
   }
   return true
@@ -273,10 +265,12 @@ function dropTabs(ids: number[]) {
   const { tabs, active } = session()
   const remaining = tabs.filter((tab) => !ids.includes(tab.id))
   const index = tabs.findIndex((tab) => tab.id === active)
-  for (const id of ids) removeState(id)
+  for (const id of ids) editor?.removeState(id)
   setSession({ tabs: remaining })
   if (active !== null && ids.includes(active))
-    activate(remaining[Math.min(index, remaining.length - 1)]?.id ?? null)
+    editor?.activate(
+      remaining[Math.min(index, remaining.length - 1)]?.id ?? null
+    )
 }
 
 export async function closeTab(id: number) {
@@ -302,15 +296,15 @@ export function decideWindowClose(id: number) {
 
 export async function reloadTab(id: number, ask: boolean) {
   const tab = session().tabs.find((entry) => entry.id === id)
-  if (!tab) return
+  if (!tab || !editor) return
   if (tab.dirty && (!ask || !window.confirm(locale.t('reloadConfirm')))) return
-  const before = getState(id)?.doc
+  const before = editor.getState(id)?.doc
   const changed = await unwrap(noir.read(tab.file.path))
-  if (getState(id)?.doc !== before) {
+  if (editor.getState(id)?.doc !== before) {
     patchTab(id, (current) => ({ ...current, status: 'changed' }))
     return
   }
-  const { doc } = replaceState(id, changed)
+  const { doc } = editor.replaceState(id, changed)
   patchTab(id, (current) => ({
     ...current,
     file: changed,
@@ -331,6 +325,7 @@ export async function fileChanges(paths: string[]) {
     ? [project.path, ...expanded].filter(affected)
     : []
   await Promise.all(directories.map(loadDirectory))
+  if (!editor) return
   for (const tab of tabs.filter((entry) => affected(entry.file.path))) {
     try {
       const disk = await unwrap(noir.read(tab.file.path))
@@ -342,7 +337,7 @@ export async function fileChanges(paths: string[]) {
       } else if (current.dirty) {
         patchTab(current.id, (entry) => ({ ...entry, status: 'changed' }))
       } else {
-        const { doc } = replaceState(current.id, disk)
+        const { doc } = editor.replaceState(current.id, disk)
         patchTab(current.id, (entry) => ({
           ...entry,
           file: disk,
@@ -387,7 +382,7 @@ export async function renameEntry(entry: Entry, parent: string, name: string) {
       name: tab.file.path === entry.path ? moved.name : tab.file.name
     }
     patchTab(tab.id, (current) => ({ ...current, file }))
-    renameState(tab.id, file.name)
+    editor?.renameState(tab.id, file.name)
   }
   const { expanded, directories } = session()
   setSession({
@@ -410,10 +405,12 @@ export async function trashEntry(entry: Entry, parent: string) {
     within(entry.path, tab.file.path)
   )
   if (!(await confirmClose(affected))) return
-  const versions = new Map(affected.map(({ id }) => [id, getState(id)?.doc]))
+  const versions = new Map(
+    affected.map(({ id }) => [id, editor?.getState(id)?.doc])
+  )
   if (!(await unwrap(noir.trash(entry.path)))) return
   const discarded = affected.filter(
-    ({ id }) => versions.get(id) === getState(id)?.doc
+    ({ id }) => versions.get(id) === editor?.getState(id)?.doc
   )
   dropTabs(discarded.map(({ id }) => id))
   for (const { id } of affected)
@@ -457,13 +454,5 @@ export async function execute(command: Command) {
       else if (active !== null) await closeTab(active)
       return
   }
-  const view = currentView()
-  if (!view || view.composing || showSettings) return
-  if (command === 'undo') undo(view)
-  else if (command === 'redo') redo(view)
-  else if (openSearchPanel(view) && command === 'replace') {
-    view.dom
-      .querySelector<HTMLInputElement>('.cm-search input[name="replace"]')
-      ?.focus()
-  }
+  if (!showSettings) editor?.executeCommand(command)
 }

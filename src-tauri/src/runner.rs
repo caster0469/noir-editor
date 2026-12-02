@@ -27,6 +27,7 @@ const CHUNK_BYTES: usize = 4096;
 const LOG_CHUNKS: usize = 64;
 const PROCESS_LIMIT: usize = 16;
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
+const MAX_POLL_INTERVAL: Duration = Duration::from_millis(80);
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Deserialize)]
@@ -366,6 +367,11 @@ impl Process {
 
     fn request_stop(&self) {
         self.stop.store(true, Ordering::Release);
+        if let Ok(worker) = self.worker.lock()
+            && let Some(worker) = worker.as_ref()
+        {
+            worker.thread().unpark();
+        }
     }
 
     fn join(&self) -> Result<()> {
@@ -461,6 +467,7 @@ impl Process {
     }
 
     fn watch_process(&self, tree: &mut Tree, pipes: &mut (File, File)) -> io::Result<bool> {
+        let mut delay = POLL_INTERVAL;
         loop {
             if tree.exited()? {
                 return Ok(false);
@@ -468,8 +475,11 @@ impl Process {
             if self.stop.load(Ordering::Acquire) {
                 return Ok(true);
             }
-            if !self.drain(pipes)? {
-                thread::sleep(POLL_INTERVAL);
+            if self.drain(pipes)? {
+                delay = POLL_INTERVAL;
+            } else {
+                thread::park_timeout(delay);
+                delay = (delay * 2).min(MAX_POLL_INTERVAL);
             }
         }
     }

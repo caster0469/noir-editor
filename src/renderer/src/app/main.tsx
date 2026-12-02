@@ -6,12 +6,12 @@ import { isMac } from '../components/Welcome'
 import {
   applySettings,
   decideWindowClose,
+  editorComposing,
   execute,
   fileChanges,
   run,
   setup
 } from '../features/actions'
-import { currentView } from '../features/editors'
 import { localized } from '../locales'
 import { session, setSession, toggleTerminal } from '../stores/session'
 import '../styles/base.css'
@@ -48,7 +48,7 @@ const keydown = (event: KeyboardEvent) => {
   if (
     event.isComposing ||
     event.keyCode === 229 ||
-    currentView()?.composing ||
+    editorComposing() ||
     event.getModifierState('AltGraph')
   )
     return

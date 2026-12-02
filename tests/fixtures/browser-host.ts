@@ -56,7 +56,8 @@ function encoded(content: TextContent) {
   )
 }
 
-type MockTerminal = TerminalSession & TerminalOutput
+type MockTerminal = TerminalSession &
+  TerminalOutput & { wakeReader?: () => void }
 
 type Session = {
   root?: string
@@ -69,6 +70,7 @@ export class BrowserHost {
   private sessions: Session[] = []
   readonly terminalOpens: { page: Page; shell: TerminalSession['shell'] }[] = []
   readonly terminalReads: { id: number; bytes: number[] }[] = []
+  readonly terminalReadCalls: number[] = []
   readonly terminalWrites: Parsed<'terminalWrite'>[] = []
   readonly terminalSizes: Parsed<'terminalResize'>[] = []
   readonly closeDecisions: { id: number; close: boolean }[] = []
@@ -81,6 +83,10 @@ export class BrowserHost {
   async connect(page: Page) {
     const session: Session = { page, terminals: new Map() }
     this.sessions.push(session)
+    page.once('close', () => {
+      for (const terminal of session.terminals.values()) terminal.wakeReader?.()
+      session.terminals.clear()
+    })
     await page.exposeFunction(
       'noirTestInvoke',
       (command: string, args: unknown) => this.invoke(session, command, args)
@@ -117,6 +123,7 @@ export class BrowserHost {
     if (!terminal) throw new Error('Expected a terminal in this window')
     terminal.bytes.push(...bytes)
     terminal.ended = ended
+    terminal.wakeReader?.()
   }
 
   private async invoke(session: Session, command: string, args: unknown) {
@@ -171,6 +178,15 @@ export class BrowserHost {
         const id = schemas.terminalRead.parse(input)
         const terminal = session.terminals.get(id)
         if (!terminal) return failure('missing')
+        this.terminalReadCalls.push(id)
+        if (terminal.wakeReader) return failure('conflict')
+        if (!terminal.bytes.length && !terminal.ended) {
+          await new Promise<void>((resolve) => {
+            terminal.wakeReader = resolve
+          })
+          terminal.wakeReader = undefined
+          if (!session.terminals.has(id)) return failure('missing')
+        }
         const bytes = terminal.bytes.splice(0)
         if (bytes.length) this.terminalReads.push({ id, bytes })
         return success({
@@ -191,10 +207,14 @@ export class BrowserHost {
         this.terminalSizes.push(resize)
         return success()
       }
-      case 'terminalClose':
-        return session.terminals.delete(schemas.terminalClose.parse(input))
-          ? success()
-          : failure('missing')
+      case 'terminalClose': {
+        const id = schemas.terminalClose.parse(input)
+        const terminal = session.terminals.get(id)
+        if (!terminal) return failure('missing')
+        session.terminals.delete(id)
+        terminal.wakeReader?.()
+        return success()
+      }
       case 'read': {
         const path = schemas.read.parse(input)
         return valid(path) ? success(await document(path)) : failure('outside')
