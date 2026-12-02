@@ -1,6 +1,12 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
-        tauri_build::AppManifest::new().commands(&["noir", "subscribe", "project_process"]),
+        tauri_build::AppManifest::new().commands(&[
+            "noir",
+            "subscribe",
+            "project_process",
+            "detect_environment",
+            "open_local_url",
+        ]),
     ))?;
     Ok(())
 }
