@@ -695,8 +695,12 @@ test('Run Manager detects on demand and streams the explicitly selected command'
         const { request } = args as {
           request: import('../../src/shared/ipc').PreviewRequest
         }
-        await browser.recordRunnerRequest(`preview:${request.operation}`)
-        if (request.operation === 'show') {
+        const size = 'width' in request ? `:${request.width}` : ''
+        await browser.recordRunnerRequest(`preview:${request.operation}${size}`)
+        if (
+          request.operation === 'show' ||
+          request.operation === 'showEmbedded'
+        ) {
           if (denyPreview) {
             denyPreview = false
             throw 'access'
@@ -834,6 +838,17 @@ test('Run Manager detects on demand and streams the explicitly selected command'
     'preview:show',
     'preview:destroy'
   ])
+  await manager.getByRole('button', { name: 'Test child preview' }).click()
+  await manager.getByRole('button', { name: 'Widen test preview' }).click()
+  await manager.getByRole('button', { name: 'Close preview' }).click()
+  expect(requests.slice(-3)).toEqual([
+    'preview:showEmbedded:33',
+    'preview:resize:45',
+    'preview:destroy'
+  ])
+  await expect(
+    manager.getByRole('button', { name: 'Widen test preview' })
+  ).toHaveCount(0)
   await localUrl.selectOption('http://127.0.0.1:8787/')
   await manager.getByRole('button', { name: 'Open in browser' }).click()
   expect(requests.at(-1)).toBe('open:http://127.0.0.1:8787/')

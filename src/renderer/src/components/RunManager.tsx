@@ -156,6 +156,7 @@ export default function RunManager({
   const [selectedUrl, setSelectedUrl] = useState('')
   const [urlError, setUrlError] = useState<ErrorCode | 'clipboard'>()
   const [previewToken, setPreviewToken] = useState<number | null>(null)
+  const [embeddedRequested, setEmbeddedRequested] = useState(false)
   const [externalPreview, setExternalPreview] = useState(false)
   const lastClosed = useRef(0)
   useEffect(() => {
@@ -290,7 +291,8 @@ export default function RunManager({
     try {
       const result = await livePreview(request)
       if (
-        request.operation === 'show' &&
+        (request.operation === 'show' ||
+          request.operation === 'showEmbedded') &&
         !result.ok &&
         result.error === 'unsupported'
       ) {
@@ -298,6 +300,12 @@ export default function RunManager({
         setPreviewToken(null)
         setExternalPreview(true)
       } else if (result.ok) {
+        if (
+          request.operation === 'show' ||
+          request.operation === 'showEmbedded'
+        ) {
+          setEmbeddedRequested(request.operation === 'showEmbedded')
+        }
         setPreviewToken(
           result.value !== null && result.value > lastClosed.current
             ? result.value
@@ -494,6 +502,35 @@ export default function RunManager({
                 >
                   {t('runner.showPreview')}
                 </button>
+                <button
+                  type="button"
+                  disabled={pending || status.state !== 'running'}
+                  onClick={() =>
+                    void preview({
+                      operation: 'showEmbedded',
+                      id: status.id,
+                      url: currentUrl,
+                      width: 33
+                    })
+                  }
+                >
+                  {t('runner.showEmbeddedPreview')}
+                </button>
+                {embeddedRequested && previewToken !== null && (
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() =>
+                      void preview({
+                        operation: 'resize',
+                        token: previewToken,
+                        width: 45
+                      })
+                    }
+                  >
+                    {t('runner.resizeEmbeddedPreview')}
+                  </button>
+                )}
                 {previewToken !== null &&
                   (['hide', 'reload', 'destroy'] as const).map((operation) => (
                     <button
