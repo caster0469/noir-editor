@@ -17,12 +17,14 @@ use std::{
     thread::{self, JoinHandle},
     time::Duration,
 };
+use tokio::sync::{Mutex as AsyncMutex, watch};
 use tree::Tree;
 
 const MAX_SESSIONS: usize = 8;
 const IO_CHUNK: usize = 8 * 1024;
 const OUTPUT_CAPACITY: usize = 256 * 1024;
 const IDLE: Duration = Duration::from_millis(12);
+const SUPERVISOR_IDLE: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -103,6 +105,42 @@ struct Shared {
     finished: AtomicBool,
     output: Mutex<OutputBuffer>,
     resize: Mutex<Option<PtySize>>,
+    updates: watch::Sender<()>,
+    reader: AsyncMutex<()>,
+}
+
+impl Shared {
+    fn ended(&self, buffer: &OutputBuffer) -> bool {
+        buffer.bytes.is_empty() && buffer.reader_done && self.finished.load(Ordering::Acquire)
+    }
+
+    fn read(&self) -> Output {
+        let mut buffer = lock(&self.output);
+        let length = buffer.bytes.len().min(IO_CHUNK * 4);
+        let bytes = buffer.bytes.drain(..length).collect();
+        Output {
+            bytes,
+            dropped: std::mem::take(&mut buffer.dropped),
+            ended: self.ended(&buffer),
+        }
+    }
+
+    async fn wait_output(&self) -> Result<Output> {
+        let _reader = self.reader.try_lock().map_err(|_| Error::Conflict)?;
+        let mut updates = self.updates.subscribe();
+        let _ = tokio::time::timeout(
+            Duration::from_secs(10),
+            updates.wait_for(|()| {
+                let buffer = lock(&self.output);
+                self.stop.load(Ordering::Acquire) || !buffer.bytes.is_empty() || self.ended(&buffer)
+            }),
+        )
+        .await;
+        if self.stop.load(Ordering::Acquire) {
+            return Err(Error::Missing);
+        }
+        Ok(self.read())
+    }
 }
 
 struct Terminal {
@@ -134,7 +172,7 @@ impl Terminal {
                     while !shared.stop.load(Ordering::Acquire)
                         && !shared.finished.load(Ordering::Acquire)
                     {
-                        match incoming.recv_timeout(IDLE) {
+                        match incoming.recv_timeout(SUPERVISOR_IDLE) {
                             Ok(bytes) => {
                                 if send_input(&mut *writer, &bytes, &shared).is_err() {
                                     break;
@@ -153,6 +191,7 @@ impl Terminal {
             Ok(tree) => tree,
             Err(error) => {
                 shared.stop.store(true, Ordering::Release);
+                drop(input);
                 drop(pair.master);
                 let _ = reading.join();
                 let _ = writing.join();
@@ -182,6 +221,7 @@ impl Terminal {
 
     fn request_stop(&self) {
         self.shared.stop.store(true, Ordering::Release);
+        self.shared.updates.send_replace(());
         self.worker.thread().unpark();
     }
 }
@@ -193,10 +233,11 @@ fn supervise(mut tree: Tree, master: &dyn MasterPty, shared: &Shared) {
         {
             break;
         }
-        thread::park_timeout(IDLE);
+        thread::park_timeout(SUPERVISOR_IDLE);
     }
     tree.finish();
     shared.finished.store(true, Ordering::Release);
+    shared.updates.send_replace(());
 }
 
 fn read_output(mut reader: Box<dyn Read + Send>, shared: &Shared) {
@@ -212,6 +253,7 @@ fn read_output(mut reader: Box<dyn Read + Send>, shared: &Shared) {
             Ok(count) => {
                 if !shared.stop.load(Ordering::Acquire) {
                     lock(&shared.output).append(&buffer[..count]);
+                    shared.updates.send_replace(());
                 }
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
@@ -225,6 +267,7 @@ fn read_output(mut reader: Box<dyn Read + Send>, shared: &Shared) {
         }
     }
     lock(&shared.output).reader_done = true;
+    shared.updates.send_replace(());
 }
 
 fn send_input(writer: &mut dyn Write, mut bytes: &[u8], shared: &Shared) -> io::Result<()> {
@@ -302,19 +345,15 @@ impl Terminals {
         Ok(())
     }
 
-    pub fn read(&self, id: u64) -> Result<Output> {
+    fn session(&self, id: u64) -> Result<Arc<Shared>> {
         let sessions = lock(&self.0);
         let terminal = sessions.terminals.get(&id).ok_or(Error::Missing)?;
-        let mut buffer = lock(&terminal.shared.output);
-        let length = buffer.bytes.len().min(IO_CHUNK * 4);
-        let bytes = buffer.bytes.drain(..length).collect();
-        Ok(Output {
-            bytes,
-            dropped: std::mem::take(&mut buffer.dropped),
-            ended: buffer.bytes.is_empty()
-                && buffer.reader_done
-                && terminal.shared.finished.load(Ordering::Acquire),
-        })
+        Ok(Arc::clone(&terminal.shared))
+    }
+
+    pub fn reader(&self, id: u64) -> Result<impl Future<Output = Result<Output>> + use<>> {
+        let shared = self.session(id)?;
+        Ok(async move { shared.wait_output().await })
     }
 
     pub fn close(&self, id: u64) -> Result<()> {
@@ -322,6 +361,7 @@ impl Terminals {
         let mut sessions = lock(&self.0);
         let terminal = sessions.terminals.remove(&id).ok_or(Error::Missing)?;
         terminal.request_stop();
+        drop(terminal.input);
         terminal.worker.join().map_err(|_| Error::Io)
     }
 
@@ -333,6 +373,7 @@ impl Terminals {
             terminal.request_stop();
         }
         for terminal in terminals.into_values() {
+            drop(terminal.input);
             let _ = terminal.worker.join();
         }
     }

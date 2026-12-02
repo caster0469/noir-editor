@@ -306,22 +306,30 @@ pub enum Response {
 
 #[tauri::command]
 pub async fn noir(window: WebviewWindow, request: Value) -> Response {
-    match tauri::async_runtime::spawn_blocking(move || {
+    match dispatch_request(window, request).await {
+        Ok(value) => Response::Scalar { ok: true, value },
+        Err(error) => Response::Failure { ok: false, error },
+    }
+}
+
+async fn dispatch_request(window: WebviewWindow, request: Value) -> Result<Value> {
+    let request = serde_json::from_value(request).map_err(|_| Error::Invalid)?;
+    if let Request::TerminalRead(id) = request {
+        let reader = tauri::async_runtime::spawn_blocking(move || {
+            windows::verified_session(&window)?.terminals.reader(id)
+        })
+        .await
+        .map_err(|_| Error::Io)??;
+        return json(reader.await?);
+    }
+    tauri::async_runtime::spawn_blocking(move || {
         let app = window.app_handle();
         let state = app.state::<State>();
         let session = windows::verified_session(&window)?;
-        let request = serde_json::from_value(request).map_err(|_| Error::Invalid)?;
         dispatch(&window, &state, &session, request)
     })
     .await
-    {
-        Ok(Ok(value)) => Response::Scalar { ok: true, value },
-        Ok(Err(error)) => Response::Failure { ok: false, error },
-        Err(_) => Response::Failure {
-            ok: false,
-            error: Error::Io,
-        },
-    }
+    .map_err(|_| Error::Io)?
 }
 
 #[tauri::command]
@@ -389,7 +397,7 @@ fn dispatch(
             }
             json(session.terminals.open(root, input)?)
         }
-        Request::TerminalRead(id) => json(session.terminals.read(id)?),
+        Request::TerminalRead(_) => Err(Error::Invalid),
         Request::TerminalWrite(input) => json(session.terminals.write(input)?),
         Request::TerminalResize(input) => json(session.terminals.resize(input)?),
         Request::TerminalClose(id) => json(session.terminals.close(id)?),

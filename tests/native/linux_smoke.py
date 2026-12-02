@@ -92,6 +92,10 @@ def main():
         file = workspace / "main.ts"
         outside = workspace.parent / "outside.txt"
         file.write_bytes('\ufeffconst title = "日本語";\r\n'.encode())
+        (workspace / "package.json").write_text(json.dumps({
+            "packageManager": "npm@11.0.0",
+            "scripts": {"dev": "node main.ts", "test": "node --check main.ts"},
+        }), encoding="utf8")
         outside.write_text("private", encoding="utf8")
         driver = WebDriver(args.driver, args.application.resolve())
         try:
@@ -127,6 +131,19 @@ def main():
             until(lambda: driver.click(".tree button", file.name), "The chosen folder did not open")
             document = until(lambda: driver.js("return document.querySelector('.cm-content')?.textContent"), "The editor did not mount")
             assert "日本語" in document
+            project = driver.operation("detectProject")["value"]
+            assert project["packageManager"] == "npm", project
+            assert project["commands"] == [
+                {"kind": "run", "program": "npm", "args": ["run", "dev"]},
+                {"kind": "test", "program": "npm", "args": ["run", "test"]},
+            ], project
+            missing = driver.js("""
+              const done = arguments[0];
+              window.__TAURI_INTERNALS__.invoke('project_process', {
+                request: {operation: 'status', id: 1}
+              }).then(() => done('unexpected success'), error => done(String(error)));
+            """, asynchronous=True)
+            assert missing == "missing", missing
             assert driver.operation("read", str(outside)) == {"ok": False, "error": "outside"}
             assert driver.operation("read", str(file))["value"]["eol"] == "crlf"
             first_xid = xdo("search", "--onlyvisible", "--name", "^Noir$").splitlines()[-1]

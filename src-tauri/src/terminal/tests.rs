@@ -45,6 +45,55 @@ fn validates_sizes_and_bounds_output() {
 }
 
 #[test]
+fn idle_output_read_waits_and_wakes_for_data_exit_or_close() {
+    use std::{future::poll_fn, task::Poll};
+
+    tauri::async_runtime::block_on(async {
+        let shared = Shared::default();
+        let mut read = std::pin::pin!(shared.wait_output());
+        poll_fn(|cx| {
+            assert!(read.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        assert!(matches!(shared.wait_output().await, Err(Error::Conflict)));
+        lock(&shared.output).append(b"output");
+        shared.updates.send_replace(());
+        let output = tokio::time::timeout(Duration::from_secs(1), read)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(output.bytes, b"output");
+        assert!(!output.ended);
+
+        for close in [false, true] {
+            let shared = Shared::default();
+            let mut read = std::pin::pin!(shared.wait_output());
+            poll_fn(|cx| {
+                assert!(read.as_mut().poll(cx).is_pending());
+                Poll::Ready(())
+            })
+            .await;
+            if close {
+                shared.stop.store(true, Ordering::Release);
+            } else {
+                shared.finished.store(true, Ordering::Release);
+                lock(&shared.output).reader_done = true;
+            }
+            shared.updates.send_replace(());
+            let result = tokio::time::timeout(Duration::from_secs(1), read)
+                .await
+                .unwrap();
+            if close {
+                assert!(matches!(result, Err(Error::Missing)));
+            } else {
+                assert!(result.unwrap().ended);
+            }
+        }
+    });
+}
+
+#[test]
 fn validates_ownership_and_rejects_writes_without_a_live_session() {
     let root = tempfile::tempdir().unwrap();
     let owner = Terminals::default();
@@ -59,7 +108,7 @@ fn validates_ownership_and_rejects_writes_without_a_live_session() {
         )
         .unwrap();
     assert_eq!(Some(&started.shell), available(root.path()).first());
-    assert!(matches!(other.read(started.id), Err(Error::Missing)));
+    assert!(matches!(other.reader(started.id), Err(Error::Missing)));
     assert!(matches!(other.close(started.id), Err(Error::Missing)));
     assert_eq!(
         other.resize(Resize {
@@ -137,7 +186,7 @@ fn real_shell_starts_in_project_and_receives_utf8_and_resize() {
                 .unwrap();
             last_query = Some(Instant::now());
         }
-        let output = terminals.read(id).unwrap();
+        let output = terminals.session(id).unwrap().read();
         bytes.extend(output.bytes);
         assert!(
             !output.ended,
@@ -159,7 +208,7 @@ fn real_shell_starts_in_project_and_receives_utf8_and_resize() {
         })
         .unwrap();
     until(|| {
-        let output = terminals.read(id).unwrap();
+        let output = terminals.session(id).unwrap().read();
         bytes.extend(output.bytes);
         output.ended
     });
@@ -248,7 +297,7 @@ fn reclaims_descendants_on_exit_close_and_window_shutdown() {
             .unwrap();
         until(|| root.join("child.ready").exists());
         match mode {
-            "exit" => until(|| terminals.read(1).unwrap().ended),
+            "exit" => until(|| terminals.session(1).unwrap().read().ended),
             "close" => terminals.close(1).unwrap(),
             _ => terminals.shutdown(),
         }

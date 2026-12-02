@@ -288,6 +288,9 @@ fn every_native_ipc_handler_has_editor_permission() {
     );
     let capability: serde_json::Value =
         serde_json::from_str(include_str!("../capabilities/editor.json")).unwrap();
+    assert_eq!(capability["webviews"], serde_json::json!(["editor-*"]));
+    assert!(capability.get("windows").is_none());
+    assert!(capability.get("remote").is_none());
     let permissions: BTreeSet<_> = capability["permissions"]
         .as_array()
         .unwrap()
