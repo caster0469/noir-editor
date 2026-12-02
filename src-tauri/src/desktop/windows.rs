@@ -58,6 +58,7 @@ pub struct Session {
     pub files: Mutex<Scope>,
     pub watcher: Mutex<Option<WorkspaceWatcher>>,
     pub runner: Runner,
+    pub preview: Mutex<Option<super::preview::Preview>>,
     pub terminals: Terminals,
     pub dialog: Mutex<()>,
     pub zoom: Mutex<i8>,
@@ -129,6 +130,7 @@ pub enum Notification {
     WatchFailed(Error),
     Command(String),
     CloseRequested(u64),
+    PreviewClosed(u64),
 }
 
 pub fn verified_session(window: &WebviewWindow) -> Result<Arc<Session>> {
@@ -279,6 +281,9 @@ pub fn destroyed(window: &Window) {
         session.closed.store(true, Ordering::Release);
         session.terminals.shutdown();
         session.runner.shutdown();
+        super::preview::owner_closed(session);
+    } else {
+        return;
     }
     if quitting(app) {
         let manager = app.clone();

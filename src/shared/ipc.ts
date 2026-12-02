@@ -199,6 +199,7 @@ export interface Events {
   filesChanged: string[]
   watchFailed: ErrorCode
   command: Command
+  previewClosed: number
   closeRequested: number
 }
 export type EventName = keyof Events
@@ -233,6 +234,10 @@ export const projectProcessRequestSchema = z.discriminatedUnion('operation', [
     cursor: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
   })
 ])
+
+export type PreviewRequest =
+  | { operation: 'show'; id: number; url: string }
+  | { operation: 'hide' | 'reload' | 'destroy'; token: number }
 
 export type ProjectProcessRequest = z.infer<typeof projectProcessRequestSchema>
 export type ProjectProcessStatus = {

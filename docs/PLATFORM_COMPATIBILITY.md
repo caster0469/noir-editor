@@ -14,6 +14,18 @@ v0.1.0 の作業で生成した AppImage は、一時ディレクトリに展開
 
 v0.2.0 は Debian 13 x86-64 で Rust テスト、バンドルなしのデバッグビルド、Chromium のモック E2E を確認した。Xvfb でのネイティブスモークテストは WebKitGTK のシステムパスに `WebKitNetworkProcess` がなく、起動時点で中断した。3 OS の配布物と実機動作の検証は残っている。
 
+## v0.3 第1段階のプレビュー
+
+Tauri 2.12.7 の `unstable` 機能で、専用ウィンドウに `Window::add_child` と `WebviewBuilder::auto_resize` を使用する。エディターの IPC が利用する `WebviewWindow` は単一の WebView を前提とするため、プレビューには個別のネイティブウィンドウを割り当てる。描画には OS の WebView を使用する。
+
+| 環境 | ストレージと利用条件 | 今回の検証 |
+| --- | --- | --- |
+| Linux x86-64 | WebKitGTK 4.1 の一時 WebContext | Debian 13、WebKitGTK 2.52.6、Xvfb、Openbox でネイティブスモークを実行。Wayland は未検証。 |
+| Windows x64 | WebView2 の InPrivate モードと専用データディレクトリ。Runtime のメジャー版が 102 未満または取得不能なら外部ブラウザーを使う。 | Linux から Windows GNU ターゲットの `cargo check` を実行。実機未検証。 |
+| macOS arm64 | WKWebView の非永続データストア。メディア権限とダウンロードの API が揃う macOS 12 以降で有効。 | Linux から Apple Silicon ターゲットの `cargo check` を実行。実機未検証。 |
+
+下記のスモーク環境で `python3 tests/native/linux_smoke.py --preview-only src-tauri/target/debug/noir` を実行する。Node.js と npm を使う一時プロジェクトで、明示した Run と表示、再表示・リサイズ・再読み込み・破棄、IPC とストレージの分離、ポップアップと他オリジンへのリダイレクト、別エディターからの操作拒否、Run 停止時の解放を検査する。
+
 ## Linux のネイティブスモークテスト
 
 `tests/native/linux_smoke.py` は組み込みアセットで起動する実バイナリを WebKitWebDriver に接続する。実際の GTK フォルダー選択、Rust のファイル読み込み・保存、外部変更通知、競合保護、2 ウィンドウの権限分離と設定共有を検査する。`--check-window-close` を付けると、X11 のウィンドウマネージャー経由で未保存確認のキャンセルも検査する。

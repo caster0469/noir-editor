@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import type {
   EnvironmentDetection,
   ErrorCode,
+  PreviewRequest,
   Project,
   ProjectDetection,
   ProjectProcessRequest,
@@ -16,6 +17,7 @@ import { LocalUrls } from '../features/localUrls'
 import { locale } from '../locales'
 import {
   detectEnvironment,
+  livePreview,
   noir,
   openLocalUrl,
   projectProcess
@@ -153,6 +155,18 @@ export default function RunManager({
   const [urls, setUrls] = useState<string[]>([])
   const [selectedUrl, setSelectedUrl] = useState('')
   const [urlError, setUrlError] = useState<ErrorCode | 'clipboard'>()
+  const [previewToken, setPreviewToken] = useState<number | null>(null)
+  const [externalPreview, setExternalPreview] = useState(false)
+  const lastClosed = useRef(0)
+  useEffect(() => {
+    const subscription = noir.on('previewClosed', (token) => {
+      lastClosed.current = Math.max(lastClosed.current, token)
+      setPreviewToken((current) => (current === token ? null : current))
+    })
+    return () => {
+      void subscription.then((unsubscribe) => unsubscribe())
+    }
+  }, [])
   const refreshPending = useRef(false)
   const jobId = job?.status.id
 
@@ -268,6 +282,38 @@ export default function RunManager({
   const running = active(status)
   const currentUrl = urls.includes(selectedUrl) ? selectedUrl : urls[0]
 
+  async function preview(request: PreviewRequest) {
+    if (pending) return
+    setPending(true)
+    setUrlError(undefined)
+    setExternalPreview(false)
+    try {
+      const result = await livePreview(request)
+      if (
+        request.operation === 'show' &&
+        !result.ok &&
+        result.error === 'unsupported'
+      ) {
+        await unwrap(openLocalUrl(request.id, request.url))
+        setPreviewToken(null)
+        setExternalPreview(true)
+      } else if (result.ok) {
+        setPreviewToken(
+          result.value !== null && result.value > lastClosed.current
+            ? result.value
+            : null
+        )
+      } else {
+        if (result.error === 'missing') setPreviewToken(null)
+        setUrlError(result.error)
+      }
+    } catch (error) {
+      setUrlError(clientError(error))
+    } finally {
+      setPending(false)
+    }
+  }
+
   async function control(request: ProjectProcessRequest) {
     if (pending) return
     setPending(true)
@@ -276,6 +322,7 @@ export default function RunManager({
       const response = await unwrap(projectProcess(request))
       if (response.type !== 'status') throw new Error('Invalid status response')
       if (request.operation !== 'stop') {
+        setExternalPreview(false)
         setUrls([])
         setSelectedUrl('')
         setUrlError(undefined)
@@ -436,6 +483,33 @@ export default function RunManager({
                 <button
                   type="button"
                   disabled={pending || status.state !== 'running'}
+                  title={t('runner.previewFallback')}
+                  onClick={() =>
+                    void preview({
+                      operation: 'show',
+                      id: status.id,
+                      url: currentUrl
+                    })
+                  }
+                >
+                  {t('runner.showPreview')}
+                </button>
+                {previewToken !== null &&
+                  (['hide', 'reload', 'destroy'] as const).map((operation) => (
+                    <button
+                      type="button"
+                      key={operation}
+                      disabled={pending}
+                      onClick={() =>
+                        void preview({ operation, token: previewToken })
+                      }
+                    >
+                      {t(`runner.previewActions.${operation}`)}
+                    </button>
+                  ))}
+                <button
+                  type="button"
+                  disabled={pending || status.state !== 'running'}
                   onClick={() => {
                     setUrlError(undefined)
                     void unwrap(openLocalUrl(status.id, currentUrl)).catch(
@@ -458,6 +532,9 @@ export default function RunManager({
                   {t('runner.copyUrl')}
                 </button>
               </div>
+              {externalPreview && status.state === 'running' && (
+                <p role="status">{t('runner.externalPreview')}</p>
+              )}
               {urlError && (
                 <p role="alert">
                   {urlError === 'clipboard'

@@ -2303,6 +2303,7 @@ dependencies = [
  "dunce",
  "libc",
  "notify",
+ "objc2",
  "portable-pty",
  "rustix",
  "serde",

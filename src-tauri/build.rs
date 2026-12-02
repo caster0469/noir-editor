@@ -6,6 +6,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "project_process",
             "detect_environment",
             "open_local_url",
+            "live_preview",
         ]),
     ))?;
     Ok(())
