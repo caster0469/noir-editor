@@ -13,7 +13,7 @@ pub fn run() -> tauri::Result<()> {
         .try_init();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(window) = app.webview_windows().into_values().next() {
+            if let Some(window) = windows::editors(app).next().map(|view| view.window()) {
                 let _ = window.unminimize();
                 let _ = window.set_focus();
             } else {
@@ -63,7 +63,7 @@ pub fn run() -> tauri::Result<()> {
         RunEvent::ExitRequested {
             api, code: None, ..
         } => {
-            if !app.webview_windows().is_empty() {
+            if windows::editors(app).next().is_some() {
                 api.prevent_exit();
                 windows::request_quit(app);
             } else if cfg!(target_os = "macos") && !windows::quitting(app) {

@@ -16,7 +16,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, to_value};
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Manager, WebviewWindow, ipc::Channel};
+use tauri::{AppHandle, Manager, Webview, ipc::Channel};
 use tauri_plugin_dialog::{
     DialogExt, MessageDialogButtons as Buttons, MessageDialogKind, MessageDialogResult as Answer,
 };
@@ -57,7 +57,7 @@ pub enum Request {
 
 #[tauri::command]
 pub async fn detect_environment(
-    window: WebviewWindow,
+    window: Webview,
     tool: crate::environment::Tool,
     refresh: bool,
 ) -> Result<crate::environment::Detection> {
@@ -73,7 +73,7 @@ pub async fn detect_environment(
 }
 
 #[tauri::command]
-pub async fn live_preview(window: WebviewWindow, request: preview::Request) -> Result<Option<u64>> {
+pub async fn live_preview(window: Webview, request: preview::Request) -> Result<Option<u64>> {
     tauri::async_runtime::spawn_blocking(move || {
         let session = windows::verified_session(&window)?;
         preview::control(&window, &session, request)
@@ -96,7 +96,7 @@ pub(super) fn run_target(
 }
 
 #[tauri::command]
-pub async fn open_local_url(window: WebviewWindow, id: u64, url: String) -> Result<()> {
+pub async fn open_local_url(window: Webview, id: u64, url: String) -> Result<()> {
     tauri::async_runtime::spawn_blocking(move || {
         let session = windows::verified_session(&window)?;
         let (url, _) = run_target(&session, id, &url)?;
@@ -199,7 +199,7 @@ mod browser_tests {
 
 #[tauri::command]
 pub async fn project_process(
-    window: WebviewWindow,
+    window: Webview,
     request: runner::Request,
 ) -> Result<runner::Response> {
     match request {
@@ -221,7 +221,7 @@ pub async fn project_process(
 }
 
 fn process_control(
-    window: &WebviewWindow,
+    window: &Webview,
     session: &Session,
     request: runner::Request,
 ) -> Result<runner::Status> {
@@ -325,14 +325,14 @@ pub enum Response {
 }
 
 #[tauri::command]
-pub async fn noir(window: WebviewWindow, request: Value) -> Response {
+pub async fn noir(window: Webview, request: Value) -> Response {
     match dispatch_request(window, request).await {
         Ok(value) => Response::Scalar { ok: true, value },
         Err(error) => Response::Failure { ok: false, error },
     }
 }
 
-async fn dispatch_request(window: WebviewWindow, request: Value) -> Result<Value> {
+async fn dispatch_request(window: Webview, request: Value) -> Result<Value> {
     let request = serde_json::from_value(request).map_err(|_| Error::Invalid)?;
     if let Request::TerminalRead(id) = request {
         let reader = tauri::async_runtime::spawn_blocking(move || {
@@ -353,7 +353,7 @@ async fn dispatch_request(window: WebviewWindow, request: Value) -> Result<Value
 }
 
 #[tauri::command]
-pub async fn subscribe(window: WebviewWindow, events: Channel<Notification>) -> Result<()> {
+pub async fn subscribe(window: Webview, events: Channel<Notification>) -> Result<()> {
     tauri::async_runtime::spawn_blocking(move || {
         let session = windows::verified_session(&window)?;
         *lock(&session.events)? = Some(events);
@@ -375,12 +375,7 @@ fn publish(app: &AppHandle, value: Settings, previous: Locale) -> Result<Value> 
     json(value)
 }
 
-fn dispatch(
-    window: &WebviewWindow,
-    state: &State,
-    session: &Session,
-    request: Request,
-) -> Result<Value> {
+fn dispatch(window: &Webview, state: &State, session: &Session, request: Request) -> Result<Value> {
     let app = window.app_handle();
     match request {
         Request::Bootstrap => {
@@ -427,7 +422,7 @@ fn dispatch(
             let selection = app
                 .dialog()
                 .file()
-                .set_parent(window)
+                .set_parent(&window.window())
                 .set_title(menu::label(locale, "openFolder"))
                 .blocking_pick_folder();
             let Some(selected) = selection else {
@@ -458,7 +453,7 @@ fn dispatch(
             let selection = app
                 .dialog()
                 .file()
-                .set_parent(window)
+                .set_parent(&window.window())
                 .set_title(menu::label(locale, "openFile"))
                 .blocking_pick_file();
             let Some(selected) = selection else {
@@ -595,7 +590,7 @@ fn locale(state: &State) -> Result<Locale> {
 }
 
 fn open_project(
-    window: &WebviewWindow,
+    window: &Webview,
     state: &State,
     session: &Session,
     path: &Path,
@@ -629,12 +624,7 @@ fn open_project(
     json(project)
 }
 
-fn save_as(
-    window: &WebviewWindow,
-    state: &State,
-    session: &Session,
-    input: SaveAs,
-) -> Result<Value> {
+fn save_as(window: &Webview, state: &State, session: &Session, input: SaveAs) -> Result<Value> {
     if input.open_paths.len() > 1000 {
         return Err(Error::Invalid);
     }
@@ -650,7 +640,7 @@ fn save_as(
         .app_handle()
         .dialog()
         .file()
-        .set_parent(window)
+        .set_parent(&window.window())
         .set_title(menu::label(locale, "saveAs"))
         .set_directory(path.parent().ok_or(Error::Invalid)?)
         .set_file_name(suggested)
@@ -692,25 +682,19 @@ fn save_as(
     )?)
 }
 
-fn message(window: &WebviewWindow, question: &str, detail: &str, buttons: Buttons) -> Answer {
+fn message(window: &Webview, question: &str, detail: &str, buttons: Buttons) -> Answer {
     window
         .app_handle()
         .dialog()
         .message(format!("{question}\n\n{detail}"))
         .title("Noir")
-        .parent(window)
+        .parent(&window.window())
         .kind(MessageDialogKind::Warning)
         .buttons(buttons)
         .blocking_show_with_result()
 }
 
-fn confirm(
-    window: &WebviewWindow,
-    locale: Locale,
-    question: &str,
-    action: &str,
-    path: &Path,
-) -> bool {
+fn confirm(window: &Webview, locale: Locale, question: &str, action: &str, path: &Path) -> bool {
     let detail = path
         .file_name()
         .unwrap_or(path.as_os_str())

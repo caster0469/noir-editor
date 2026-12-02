@@ -123,10 +123,8 @@ pub fn handle(app: &AppHandle, event: MenuEvent) {
         windows::request_quit(app);
         return;
     }
-    let Some(window) = app
-        .webview_windows()
-        .into_values()
-        .find(|window| window.is_focused().unwrap_or(false))
+    let Some(window) =
+        windows::editors(app).find(|view| view.window().is_focused().unwrap_or(false))
     else {
         if id == "newWindow" {
             let _ = windows::create(app, None);
@@ -148,11 +146,12 @@ pub fn handle(app: &AppHandle, event: MenuEvent) {
             });
         }
         "closeWindow" => {
-            let _ = window.close();
+            let _ = window.window().close();
         }
         "fullscreen" => {
-            if let Ok(fullscreen) = window.is_fullscreen() {
-                let _ = window.set_fullscreen(!fullscreen);
+            let host = window.window();
+            if let Ok(fullscreen) = host.is_fullscreen() {
+                let _ = host.set_fullscreen(!fullscreen);
             }
         }
         "zoomIn" | "zoomOut" | "resetZoom" => {

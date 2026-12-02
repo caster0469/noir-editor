@@ -237,6 +237,8 @@ export const projectProcessRequestSchema = z.discriminatedUnion('operation', [
 
 export type PreviewRequest =
   | { operation: 'show'; id: number; url: string }
+  | { operation: 'showEmbedded'; id: number; url: string; width: number }
+  | { operation: 'resize'; token: number; width: number }
   | { operation: 'hide' | 'reload' | 'destroy'; token: number }
 
 export type ProjectProcessRequest = z.infer<typeof projectProcessRequestSchema>

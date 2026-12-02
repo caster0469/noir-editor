@@ -124,6 +124,7 @@ def check_preview(driver, workspace):
     driver.switch(second.pop())
     until(lambda: driver.js("return !!document.querySelector('.welcome h1')"), "Second editor was not ready")
     assert preview({"operation": "destroy", "token": token}) == "missing"
+    assert preview({"operation": "resize", "token": token, "width": 45}) == "missing"
     assert preview({"operation": "show", "id": 1, "url": url}) == "missing"
     driver.switch(first_window)
     assert hosts(True) == [host]
@@ -137,7 +138,9 @@ def check_preview(driver, workspace):
     until(lambda: any(r.get("visits") == "2" for r in observed()), "Reload did not reuse the private store")
     assert button("Close preview")
     until(lambda: not hosts(), "Preview was not destroyed")
-    assert button("Show preview")
+    assert button("Test child preview")
+    until(lambda: hosts(True), "Embedded request did not fall back to its own window")
+    assert driver.operation("project")["ok"], "Editor lost IPC after fallback"
     until(lambda: sum(r.get("visits") == "1" for r in observed()) == 2, "New preview reused old storage")
     assert button("Stop")
     until(lambda: not hosts(), "Run termination did not destroy its preview")

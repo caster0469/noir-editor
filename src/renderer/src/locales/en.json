@@ -158,6 +158,8 @@
       "express": "Express",
       "cloudflareWorkers": "Cloudflare Workers"
     },
+    "showEmbeddedPreview": "Test child preview",
+    "resizeEmbeddedPreview": "Widen test preview",
     "showPreview": "Show preview",
     "previewFallback": "Opens in your browser if the built-in preview is unavailable.",
     "externalPreview": "The built-in preview is unavailable. Opened in your browser.",
