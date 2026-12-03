@@ -152,7 +152,7 @@ fn save_token(token: &str) -> Result<(), GitHubError> {
         })
 }
 
-fn load_token() -> Result<Option<String>, GitHubError> {
+pub(crate) fn load_token() -> Result<Option<String>, GitHubError> {
     match keyring_entry()?.get_password() {
         Ok(token) => Ok(Some(token)),
         Err(keyring::Error::NoEntry) => Ok(None),

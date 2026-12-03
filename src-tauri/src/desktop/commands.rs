@@ -151,6 +151,63 @@ pub async fn github_auth(
     }
 }
 
+#[tauri::command]
+pub async fn git(
+    window: Webview,
+    request: crate::git::Request,
+) -> std::result::Result<crate::git::Response, crate::git::GitError> {
+    let root = tauri::async_runtime::spawn_blocking(move || {
+        let session = windows::verified_session(&window).map_err(|_| crate::git::GitError::Io {
+            message: "Unverified editor session".to_string(),
+        })?;
+        let scope = lock(&session.files).map_err(|_| crate::git::GitError::Io {
+            message: "Failed to acquire workspace lock".to_string(),
+        })?;
+        Ok::<_, crate::git::GitError>(scope.root.clone())
+    })
+    .await
+    .map_err(|_| crate::git::GitError::Io {
+        message: "Task failed".to_string(),
+    })??;
+
+    tauri::async_runtime::spawn_blocking(move || match request {
+        crate::git::Request::Status => {
+            crate::git::status(root.as_deref()).map(crate::git::Response::Status)
+        }
+        crate::git::Request::Branches => {
+            crate::git::branches(root.as_deref()).map(crate::git::Response::Branches)
+        }
+        crate::git::Request::Checkout { branch, create } => {
+            crate::git::checkout(root.as_deref(), branch, create)?;
+            Ok(crate::git::Response::Ack)
+        }
+        crate::git::Request::Stage { path } => {
+            crate::git::stage(root.as_deref(), path)?;
+            Ok(crate::git::Response::Ack)
+        }
+        crate::git::Request::Unstage { path } => {
+            crate::git::unstage(root.as_deref(), path)?;
+            Ok(crate::git::Response::Ack)
+        }
+        crate::git::Request::Commit { message } => {
+            crate::git::commit(root.as_deref(), message)?;
+            Ok(crate::git::Response::Ack)
+        }
+        crate::git::Request::Push => {
+            crate::git::push(root.as_deref())?;
+            Ok(crate::git::Response::Ack)
+        }
+        crate::git::Request::Pull => {
+            crate::git::pull(root.as_deref())?;
+            Ok(crate::git::Response::Ack)
+        }
+    })
+    .await
+    .map_err(|_| crate::git::GitError::Io {
+        message: "Git task failed".to_string(),
+    })?
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn open_in_browser(url: &tauri::Url) -> Result<()> {
     #[cfg(target_os = "macos")]

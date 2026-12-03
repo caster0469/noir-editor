@@ -1093,3 +1093,259 @@ svg {
   background: var(--hover);
   color: var(--text);
 }
+
+.sc-panel {
+  min-height: 0;
+}
+
+.sc-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.sc-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 10px 8px;
+  padding: 7px 8px;
+  border: 1px solid var(--error);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--error);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.sc-error > span {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.sc-branch-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px 8px;
+}
+
+.sc-branch-select-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--control);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.sc-branch-select {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  color: var(--text);
+  border: 0;
+  outline: none;
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+
+.sc-branch-select option {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.sc-new-branch {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 10px 8px;
+}
+
+.sc-input,
+.sc-textarea {
+  width: 100%;
+  border: 1px solid var(--control);
+  border-radius: 3px;
+  background: var(--background);
+  color: var(--text);
+  padding: 5px 8px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.sc-textarea {
+  resize: vertical;
+  min-height: 54px;
+}
+
+.sc-input::placeholder,
+.sc-textarea::placeholder {
+  color: var(--muted);
+}
+
+.sc-new-branch-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.sc-commit-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 10px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.sc-button-primary,
+.sc-button-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--control);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.sc-button-primary {
+  background: var(--selected);
+  border-color: var(--secondary);
+  font-weight: 560;
+}
+
+.sc-commit-btn {
+  width: 100%;
+}
+
+.sc-sync-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.sc-button-primary:disabled,
+.sc-button-secondary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.sc-button-primary:not(:disabled):hover,
+.sc-button-secondary:not(:disabled):hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.sc-changes {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px 0;
+}
+
+.sc-empty-changes {
+  padding: 12px;
+  color: var(--secondary);
+  font-size: 12px;
+}
+
+.sc-section {
+  margin-bottom: 6px;
+}
+
+.sc-section-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px 0 12px;
+  color: var(--secondary);
+}
+
+.sc-section-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 620;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.sc-section-count {
+  font-size: 11px;
+  color: var(--muted);
+  padding: 0 4px;
+}
+
+.sc-change-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px 0 12px;
+  color: var(--secondary);
+}
+
+.sc-change-row:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.sc-change-row[aria-current='true'] {
+  background: var(--selected);
+  color: var(--text);
+}
+
+.sc-change-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: inherit;
+}
+
+.sc-change-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.sc-change-dir {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.sc-change-badge {
+  flex-shrink: 0;
+  width: 14px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--secondary);
+}

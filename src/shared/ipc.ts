@@ -313,3 +313,64 @@ export type GitHubAuthResponse =
 export type GitHubResult<T> =
   | { ok: true; value: T }
   | { ok: false; error: GitHubAuthError }
+
+export type GitRepoState =
+  | 'ready'
+  | 'noWorkspace'
+  | 'gitNotInstalled'
+  | 'notARepository'
+
+export type GitChangeStatus =
+  | 'modified'
+  | 'added'
+  | 'deleted'
+  | 'renamed'
+  | 'copied'
+  | 'unmerged'
+  | 'untracked'
+
+export type GitChange = {
+  path: string
+  fullPath: string
+  staged: boolean
+  status: GitChangeStatus
+}
+
+export type GitStatus = {
+  state: GitRepoState
+  branch: string | null
+  changes: GitChange[]
+}
+
+export type GitBranch = {
+  name: string
+  current: boolean
+}
+
+export type GitError =
+  | { code: 'noWorkspace' }
+  | { code: 'gitNotInstalled' }
+  | { code: 'notARepository' }
+  | { code: 'invalidInput'; message: string }
+  | { code: 'commandFailed'; message: string }
+  | { code: 'io'; message: string }
+
+export type GitRequest =
+  | { operation: 'status' }
+  | { operation: 'branches' }
+  | { operation: 'checkout'; branch: string; create: boolean }
+  | { operation: 'stage'; path: string | null }
+  | { operation: 'unstage'; path: string | null }
+  | { operation: 'commit'; message: string }
+  | { operation: 'push' }
+  | { operation: 'pull' }
+
+export type GitResponse =
+  | { type: 'status'; value: GitStatus }
+  | { type: 'branches'; value: GitBranch[] }
+  | { type: 'ack' }
+
+export type GitResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; error: GitError }
+

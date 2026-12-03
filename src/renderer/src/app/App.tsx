@@ -5,6 +5,7 @@ import {
   CircleUser,
   FileText,
   Folders,
+  GitBranch,
   Play,
   Settings2,
   Terminal,
@@ -15,6 +16,7 @@ import { Explorer } from '../components/Explorer'
 import { GitHubModal } from '../components/GitHubModal'
 import { IconButton } from '../components/IconButton'
 import { Settings } from '../components/Settings'
+import { SourceControl } from '../components/SourceControl'
 import { StatusBar } from '../components/StatusBar'
 import { Welcome } from '../components/Welcome'
 import { execute, run } from '../features/actions'
@@ -37,6 +39,9 @@ export function App() {
   const outputVisible = useSession((state) => state.outputVisible)
   const [runView, setRunView] = useState<'unopened' | 'visible' | 'hidden'>(
     'unopened'
+  )
+  const [sidebarView, setSidebarView] = useState<'explorer' | 'sourceControl'>(
+    'explorer'
   )
   const [outputHost, setOutputHost] = useState<HTMLDivElement | null>(null)
   const runVisible = runView === 'visible'
@@ -66,6 +71,25 @@ export function App() {
     }
   }, [ready])
 
+  const explorerActive = sidebar && !runVisible && sidebarView === 'explorer'
+  const sourceControlActive =
+    sidebar && !runVisible && sidebarView === 'sourceControl'
+
+  function selectSidebar(view: 'explorer' | 'sourceControl') {
+    if (runVisible) {
+      setRunView('hidden')
+      setSidebarView(view)
+      setSession({ sidebar: true })
+    } else if (!sidebar) {
+      setSidebarView(view)
+      setSession({ sidebar: true })
+    } else if (sidebarView !== view) {
+      setSidebarView(view)
+    } else {
+      void run(() => execute('toggleSidebar'))
+    }
+  }
+
   return (
     <div className="app">
       <div className="workbench">
@@ -74,16 +98,19 @@ export function App() {
             <Braces size={18} />
           </div>
           <IconButton
-            label={t(sidebar && !runVisible ? 'hideExplorer' : 'showExplorer')}
-            aria-pressed={sidebar && !runVisible}
-            onClick={() => {
-              if (runVisible) {
-                setRunView('hidden')
-                setSession({ sidebar: true })
-              } else void run(() => execute('toggleSidebar'))
-            }}
+            label={t(explorerActive ? 'hideExplorer' : 'showExplorer')}
+            aria-pressed={explorerActive}
+            onClick={() => selectSidebar('explorer')}
           >
             <Folders />
+          </IconButton>
+          <IconButton
+            label={t(sourceControlActive ? 'git.hide' : 'git.show')}
+            aria-pressed={sourceControlActive}
+            disabled={!ready}
+            onClick={() => selectSidebar('sourceControl')}
+          >
+            <GitBranch />
           </IconButton>
           <IconButton
             label={t('openFile')}
@@ -129,7 +156,9 @@ export function App() {
             <Settings2 />
           </IconButton>
         </nav>
-        {sidebar && !runVisible && <Explorer />}
+        {sidebar &&
+          !runVisible &&
+          (sidebarView === 'explorer' ? <Explorer /> : <SourceControl />)}
         {runView !== 'unopened' && (
           <Suspense fallback={null}>
             <RunManager
