@@ -8,6 +8,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "open_local_url",
             "live_preview",
             "github_auth",
+            "git",
         ]),
     ))?;
     Ok(())
