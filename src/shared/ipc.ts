@@ -262,3 +262,54 @@ export type ProjectProcessResponse =
         hasMore: boolean
       }
     }
+
+export type GitHubUser = {
+  login: string
+  avatarUrl: string
+  name: string | null
+}
+
+export type GitHubAuthStatus = {
+  authenticated: boolean
+  user: GitHubUser | null
+}
+
+export type GitHubDeviceFlowStart = {
+  userCode: string
+  verificationUri: string
+  expiresIn: number
+  interval: number
+}
+
+export type GitHubDevicePollResult =
+  | { status: 'pending' }
+  | { status: 'slowDown'; interval: number }
+  | { status: 'authorized'; user: GitHubUser }
+  | { status: 'expired' }
+  | { status: 'denied' }
+
+export type GitHubAuthError =
+  | { code: 'missingClientId' }
+  | { code: 'noPendingFlow' }
+  | { code: 'invalidUrl' }
+  | { code: 'keychain'; message: string }
+  | { code: 'network'; message: string }
+  | { code: 'api'; message: string }
+
+export type GitHubAuthRequest =
+  | { operation: 'status' }
+  | { operation: 'startDeviceFlow' }
+  | { operation: 'pollDeviceFlow' }
+  | { operation: 'cancelDeviceFlow' }
+  | { operation: 'logout' }
+  | { operation: 'openVerification'; url: string }
+
+export type GitHubAuthResponse =
+  | { type: 'status'; value: GitHubAuthStatus }
+  | { type: 'deviceFlow'; value: GitHubDeviceFlowStart }
+  | { type: 'poll'; value: GitHubDevicePollResult }
+  | { type: 'ack' }
+
+export type GitHubResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; error: GitHubAuthError }

@@ -27,7 +27,8 @@ pub fn run() -> tauri::Result<()> {
             commands::project_process,
             commands::open_local_url,
             commands::live_preview,
-            commands::detect_environment
+            commands::detect_environment,
+            commands::github_auth
         ])
         .setup(|app| {
             let path = app.path().app_config_dir()?.join("settings.json");
@@ -46,6 +47,7 @@ pub fn run() -> tauri::Result<()> {
             let locale = settings.current.preferences.locale;
             app.manage(State::new(settings));
             app.manage(crate::environment::EnvironmentCache::default());
+            app.manage(crate::github::GitHubState::default());
             menu::install(app.handle(), locale)?;
             windows::create(app.handle(), None)?;
             Ok(())

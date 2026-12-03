@@ -168,5 +168,32 @@
       "reload": "Reload",
       "destroy": "Close"
     }
+  },
+  "github": {
+    "title": "GitHub Account",
+    "signIn": "Sign in with GitHub",
+    "signOut": "Sign out",
+    "signedInAs": "Signed in as @{{login}}",
+    "connected": "GitHub Connected",
+    "description": "Sign in with your GitHub account to enable GitHub integration.",
+    "userCode": "One-time code",
+    "copyCode": "Copy code",
+    "copied": "Copied",
+    "openBrowser": "Open GitHub in browser",
+    "waiting": "Waiting for authorization in your browser…",
+    "cancel": "Cancel",
+    "retry": "Try again",
+    "loading": "Checking GitHub connection…",
+    "errors": {
+      "missingClientId": "GitHub Client ID (NOIR_GITHUB_CLIENT_ID) is not configured. Set the NOIR_GITHUB_CLIENT_ID environment variable and restart Noir.",
+      "noPendingFlow": "No active authorization session. Please start again.",
+      "invalidUrl": "The verification URL is invalid.",
+      "expired": "The authorization code expired. Please start again.",
+      "denied": "GitHub authorization was canceled.",
+      "keychain": "Could not access the OS keychain: {{message}}",
+      "network": "Network error while contacting GitHub: {{message}}",
+      "api": "GitHub error: {{message}}",
+      "clipboard": "Could not copy to clipboard."
+    }
   }
 }

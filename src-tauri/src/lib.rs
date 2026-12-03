@@ -1,6 +1,7 @@
 mod environment;
 mod error;
 mod files;
+mod github;
 mod project_detection;
 mod runner;
 mod scope;

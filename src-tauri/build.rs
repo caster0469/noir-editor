@@ -7,6 +7,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "detect_environment",
             "open_local_url",
             "live_preview",
+            "github_auth",
         ]),
     ))?;
     Ok(())

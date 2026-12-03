@@ -168,5 +168,32 @@
       "reload": "再読み込み",
       "destroy": "閉じる"
     }
+  },
+  "github": {
+    "title": "GitHub アカウント",
+    "signIn": "GitHub でログイン",
+    "signOut": "ログアウト",
+    "signedInAs": "@{{login}} としてログイン中",
+    "connected": "GitHub に接続しました",
+    "description": "GitHub 連携を有効にするには、GitHub アカウントでログインしてください。",
+    "userCode": "ワンタイムコード",
+    "copyCode": "コードをコピー",
+    "copied": "コピー済み",
+    "openBrowser": "ブラウザで認証ページを開く",
+    "waiting": "ブラウザでの承認を待っています…",
+    "cancel": "キャンセル",
+    "retry": "やり直す",
+    "loading": "GitHub の接続状態を確認中…",
+    "errors": {
+      "missingClientId": "GitHub Client ID（NOIR_GITHUB_CLIENT_ID）が設定されていません。環境変数 NOIR_GITHUB_CLIENT_ID を設定して Noir を再起動してください。",
+      "noPendingFlow": "進行中の認証セッションがありません。もう一度お試しください。",
+      "invalidUrl": "認証ページの URL が無効です。",
+      "expired": "認証コードの有効期限が切れました。もう一度お試しください。",
+      "denied": "GitHub の認証がキャンセルされました。",
+      "keychain": "OS キーチェーンにアクセスできませんでした: {{message}}",
+      "network": "GitHub との通信でネットワークエラーが発生しました: {{message}}",
+      "api": "GitHub エラー: {{message}}",
+      "clipboard": "クリップボードにコピーできませんでした。"
+    }
   }
 }

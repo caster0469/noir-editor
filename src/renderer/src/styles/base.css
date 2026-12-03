@@ -77,8 +77,20 @@ svg {
   color: var(--text);
   background: var(--surface);
 }
-.activity-settings {
+.activity-account {
   margin-top: auto;
+  position: relative;
+}
+.activity-account.is-connected::after {
+  content: '';
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--success);
+  border: 1px solid var(--background);
 }
 
 .icon-button {
@@ -909,4 +921,175 @@ svg {
   font-family: var(--editor-font);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.github-dialog {
+  margin: auto;
+  width: min(400px, 92vw);
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--sidebar);
+  color: var(--text);
+}
+
+.github-dialog::backdrop {
+  background: var(--dialog-backdrop);
+}
+
+.github-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.github-dialog-header h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.github-muted {
+  margin: 0;
+  color: var(--secondary);
+  line-height: 1.5;
+}
+
+.github-error {
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--error);
+  border-radius: 3px;
+  background: var(--background);
+  color: var(--error);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.github-success {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--success);
+  border-radius: 3px;
+  background: var(--background);
+  color: var(--success);
+}
+
+.github-signed-out,
+.github-device-flow,
+.github-account-card {
+  display: grid;
+  gap: 12px;
+}
+
+.github-code-label {
+  color: var(--secondary);
+  font-size: 12px;
+}
+
+.github-code-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.github-user-code {
+  flex: 1;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--background);
+  color: var(--text);
+  font-family: var(--editor-font);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-align: center;
+  user-select: all;
+}
+
+.github-profile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--background);
+}
+
+.github-avatar,
+.github-avatar-fallback {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.github-avatar-fallback {
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  color: var(--secondary);
+}
+
+.github-profile-meta {
+  min-width: 0;
+}
+
+.github-name {
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.github-login {
+  color: var(--secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.github-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.github-button-primary,
+.github-button-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--control);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.github-button-primary {
+  background: var(--selected);
+  border-color: var(--secondary);
+  font-weight: 560;
+}
+
+.github-button-primary:disabled,
+.github-button-secondary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.github-button-primary:not(:disabled):hover,
+.github-button-secondary:not(:disabled):hover {
+  background: var(--hover);
+  color: var(--text);
 }
