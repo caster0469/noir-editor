@@ -1,4 +1,15 @@
-import { Copy, ExternalLink, Eye, EyeOff, RefreshCw } from 'lucide-react'
+import {
+  Copy,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  FlaskConical,
+  Hammer,
+  Play,
+  RefreshCw,
+  RotateCw,
+  Square
+} from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type {
@@ -441,47 +452,57 @@ export default function RunManager({
           <div className="run-controls">
             <button
               type="button"
+              className="run-control-primary"
               disabled={disabled || (script !== 'dev' && script !== 'start')}
               onClick={() => {
                 if (script === 'dev' || script === 'start')
                   void control({ operation: 'run', script })
               }}
             >
-              {t('runner.run')}
+              <Play aria-hidden="true" />
+              <span>{t('runner.run')}</span>
             </button>
-            <button
-              type="button"
-              disabled={pending || status?.state !== 'running'}
-              onClick={() => {
-                if (status) void control({ operation: 'stop', id: status.id })
-              }}
-            >
-              {t('runner.stop')}
-            </button>
-            <button
-              type="button"
-              disabled={pending || !status || status.state === 'stopping'}
-              onClick={() => {
-                if (status)
-                  void control({ operation: 'restart', id: status.id })
-              }}
-            >
-              {t('runner.restart')}
-            </button>
-            {(['build', 'test'] as const).map((operation) => {
-              const command = commands.find(({ kind }) => kind === operation)
-              return (
-                <button
-                  key={operation}
-                  type="button"
-                  disabled={disabled || !command}
-                  title={command && commandLabel(command)}
-                  onClick={() => void control({ operation })}
-                >
-                  {t(`runner.${operation}`)}
-                </button>
-              )
-            })}
+            <div className="run-control-secondary">
+              <button
+                type="button"
+                disabled={pending || status?.state !== 'running'}
+                onClick={() => {
+                  if (status) void control({ operation: 'stop', id: status.id })
+                }}
+              >
+                <Square aria-hidden="true" />
+                <span>{t('runner.stop')}</span>
+              </button>
+              <button
+                type="button"
+                disabled={pending || !status || status.state === 'stopping'}
+                onClick={() => {
+                  if (status)
+                    void control({ operation: 'restart', id: status.id })
+                }}
+              >
+                <RotateCw aria-hidden="true" />
+                <span>{t('runner.restart')}</span>
+              </button>
+            </div>
+            <div className="run-control-tasks">
+              {(['build', 'test'] as const).map((operation) => {
+                const command = commands.find(({ kind }) => kind === operation)
+                const Icon = operation === 'build' ? Hammer : FlaskConical
+                return (
+                  <button
+                    key={operation}
+                    type="button"
+                    disabled={disabled || !command}
+                    title={command && commandLabel(command)}
+                    onClick={() => void control({ operation })}
+                  >
+                    <Icon aria-hidden="true" />
+                    <span>{t(`runner.${operation}`)}</span>
+                  </button>
+                )
+              })}
+            </div>
           </div>
           {status?.action === 'run' && currentUrl && (
             <>
