@@ -29,6 +29,7 @@ pub fn run() -> tauri::Result<()> {
             commands::live_preview,
             commands::detect_environment,
             commands::github_auth,
+            commands::github_pr,
             commands::git
         ])
         .setup(|app| {

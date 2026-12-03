@@ -152,6 +152,55 @@ pub async fn github_auth(
 }
 
 #[tauri::command]
+pub async fn github_pr(
+    window: Webview,
+    request: crate::github::PrRequest,
+) -> std::result::Result<crate::github::PrResponse, crate::github::GitHubError> {
+    let root = tauri::async_runtime::spawn_blocking(move || {
+        let session =
+            windows::verified_session(&window).map_err(|_| crate::github::GitHubError::Api {
+                message: "Unverified editor session".to_string(),
+            })?;
+        let scope = lock(&session.files).map_err(|_| crate::github::GitHubError::Api {
+            message: "Failed to acquire workspace lock".to_string(),
+        })?;
+        Ok::<_, crate::github::GitHubError>(scope.root.clone())
+    })
+    .await
+    .map_err(|_| crate::github::GitHubError::Api {
+        message: "Task failed".to_string(),
+    })??;
+
+    match request {
+        crate::github::PrRequest::List => {
+            let result = crate::github::list_pull_requests(root).await?;
+            Ok(crate::github::PrResponse::List(result))
+        }
+        crate::github::PrRequest::Create {
+            title,
+            body,
+            base,
+            draft,
+        } => {
+            let created = crate::github::create_pull_request(root, title, body, base, draft).await?;
+            Ok(crate::github::PrResponse::Created(created))
+        }
+        crate::github::PrRequest::OpenUrl { url } => {
+            let parsed = crate::github::validate_github_url(&url)?;
+            tauri::async_runtime::spawn_blocking(move || open_in_browser(&parsed))
+                .await
+                .map_err(|_| crate::github::GitHubError::Api {
+                    message: "Failed to launch browser".to_string(),
+                })?
+                .map_err(|_| crate::github::GitHubError::Api {
+                    message: "Failed to open URL in browser".to_string(),
+                })?;
+            Ok(crate::github::PrResponse::Ack)
+        }
+    }
+}
+
+#[tauri::command]
 pub async fn git(
     window: Webview,
     request: crate::git::Request,

@@ -227,6 +227,23 @@
       "invalidInput": "{{message}}",
       "commandFailed": "{{message}}",
       "io": "{{message}}"
+    },
+    "pr": {
+      "changesTab": "変更",
+      "tab": "プルリクエスト",
+      "create": "PR を作成",
+      "submit": "作成",
+      "cancel": "キャンセル",
+      "titlePlaceholder": "プルリクエストのタイトル",
+      "bodyPlaceholder": "説明（任意）",
+      "baseBranch": "ベースブランチ",
+      "headBranch": "元ブランチ",
+      "draft": "Draft",
+      "empty": "オープンなプルリクエストはありません",
+      "loading": "プルリクエストを読み込み中...",
+      "notAuthenticated": "プルリクエストを表示・作成するには、タイトルバーから GitHub にログインしてください。",
+      "notGitHubRemote": "origin リモートが GitHub リポジトリではありません。",
+      "openInBrowser": "GitHub で開く"
     }
   }
 }
