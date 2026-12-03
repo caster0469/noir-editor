@@ -1,7 +1,9 @@
 import {
   AlertCircle,
+  ExternalLink,
   GitBranch,
   GitBranchPlus,
+  GitPullRequest,
   Minus,
   Plus,
   RefreshCw,
@@ -13,6 +15,8 @@ import type {
   GitChange,
   GitChangeStatus,
   GitError,
+  GitHubAuthError,
+  GitHubPrListResult,
   GitStatus
 } from '../../../shared/ipc'
 import { openPath, run } from '../features/actions'
@@ -26,6 +30,9 @@ import {
   gitStage,
   gitStatus,
   gitUnstage,
+  githubCreatePullRequest,
+  githubListPullRequests,
+  githubOpenPullRequestUrl,
   noir
 } from '../services/platform'
 import { useSession } from '../stores/session'
@@ -67,6 +74,9 @@ export function SourceControl() {
     (state) => state.tabs.find((tab) => tab.id === state.active)?.file.path
   )
 
+  const [activeTab, setActiveTab] = useState<'changes' | 'pullRequests'>(
+    'changes'
+  )
   const [status, setStatus] = useState<GitStatus | null>(null)
   const [branches, setBranches] = useState<GitBranchInfo[]>([])
   const [message, setMessage] = useState('')
@@ -74,6 +84,14 @@ export function SourceControl() {
   const [creatingBranch, setCreatingBranch] = useState(false)
   const [newBranchName, setNewBranchName] = useState('')
   const [error, setError] = useState<string | null>(null)
+
+  const [prList, setPrList] = useState<GitHubPrListResult | null>(null)
+  const [prLoading, setPrLoading] = useState(false)
+  const [creatingPr, setCreatingPr] = useState(false)
+  const [prTitle, setPrTitle] = useState('')
+  const [prBody, setPrBody] = useState('')
+  const [prBase, setPrBase] = useState('')
+  const [prDraft, setPrDraft] = useState(false)
 
   const formatError = useCallback(
     (err: GitError) => {
@@ -95,6 +113,40 @@ export function SourceControl() {
     [t]
   )
 
+  const formatGitHubError = useCallback(
+    (err: GitHubAuthError) => {
+      switch (err.code) {
+        case 'missingClientId':
+          return t('github.errors.missingClientId')
+        case 'noPendingFlow':
+          return t('github.errors.noPendingFlow')
+        case 'invalidUrl':
+          return t('github.errors.invalidUrl')
+        case 'keychain':
+          return t('github.errors.keychain', { message: err.message })
+        case 'network':
+          return t('github.errors.network', { message: err.message })
+        case 'api':
+          return t('github.errors.api', { message: err.message })
+      }
+    },
+    [t]
+  )
+
+  const refreshPullRequests = useCallback(async () => {
+    setPrLoading(true)
+    try {
+      const result = await githubListPullRequests()
+      if (!result.ok) {
+        setError(formatGitHubError(result.error))
+        return
+      }
+      setPrList(result.value)
+    } finally {
+      setPrLoading(false)
+    }
+  }, [formatGitHubError])
+
   const refresh = useCallback(async () => {
     const statusResult = await gitStatus()
     if (!statusResult.ok) {
@@ -109,6 +161,7 @@ export function SourceControl() {
       }
     } else {
       setBranches([])
+      setPrList(null)
     }
   }, [formatError])
 
@@ -161,6 +214,23 @@ export function SourceControl() {
     return names
   }, [branches, status?.branch])
 
+  useEffect(() => {
+    if (status?.state === 'ready' && activeTab === 'pullRequests') {
+      void refreshPullRequests()
+    }
+  }, [activeTab, project?.path, refreshPullRequests, status?.state])
+
+  useEffect(() => {
+    if (branchOptions.length === 0) return
+    setPrBase((current) => {
+      if (current && branchOptions.includes(current)) return current
+      if (branchOptions.includes('main')) return 'main'
+      if (branchOptions.includes('master')) return 'master'
+      const fallback = branchOptions.find((name) => name !== status?.branch)
+      return fallback ?? branchOptions[0] ?? ''
+    })
+  }, [branchOptions, status?.branch])
+
   async function runAction(action: () => Promise<{ ok: true } | { ok: false; error: GitError }>) {
     setBusy(true)
     setError(null)
@@ -172,6 +242,13 @@ export function SourceControl() {
       await refresh()
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function handleRefresh() {
+    await refresh()
+    if (activeTab === 'pullRequests') {
+      await refreshPullRequests()
     }
   }
 
@@ -202,6 +279,39 @@ export function SourceControl() {
       }
       return result
     })
+  }
+
+  async function handleCreatePr() {
+    const trimmedTitle = prTitle.trim()
+    if (!trimmedTitle || !prBase) return
+    setBusy(true)
+    setError(null)
+    try {
+      const result = await githubCreatePullRequest({
+        title: trimmedTitle,
+        body: prBody,
+        base: prBase,
+        draft: prDraft
+      })
+      if (!result.ok) {
+        setError(formatGitHubError(result.error))
+        return
+      }
+      setPrTitle('')
+      setPrBody('')
+      setPrDraft(false)
+      setCreatingPr(false)
+      await refreshPullRequests()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleOpenPr(url: string) {
+    const result = await githubOpenPullRequestUrl(url)
+    if (!result.ok) {
+      setError(formatGitHubError(result.error))
+    }
   }
 
   function renderChangeRow(change: GitChange) {
@@ -252,8 +362,8 @@ export function SourceControl() {
         <div className="explorer-tools">
           <IconButton
             label={t('git.refresh')}
-            disabled={busy}
-            onClick={() => void refresh()}
+            disabled={busy || prLoading}
+            onClick={() => void handleRefresh()}
           >
             <RefreshCw />
           </IconButton>
@@ -285,6 +395,183 @@ export function SourceControl() {
       ) : (
         ready && (
           <div className="sc-body">
+            <div className="sc-tabs" role="tablist" aria-label={t('git.title')}>
+              <button
+                type="button"
+                role="tab"
+                className="sc-tab"
+                aria-selected={activeTab === 'changes'}
+                onClick={() => setActiveTab('changes')}
+              >
+                {t('git.pr.changesTab')}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                className="sc-tab"
+                aria-selected={activeTab === 'pullRequests'}
+                onClick={() => setActiveTab('pullRequests')}
+              >
+                {t('git.pr.tab')}
+              </button>
+            </div>
+
+            {activeTab === 'pullRequests' ? (
+              <div className="sc-pr-body" role="tabpanel">
+                {!prList && prLoading ? (
+                  <div className="sc-empty-changes">{t('git.pr.loading')}</div>
+                ) : prList?.state === 'notAuthenticated' ? (
+                  <div className="explorer-empty">
+                    <p>{t('git.pr.notAuthenticated')}</p>
+                  </div>
+                ) : prList?.state === 'notGitHubRemote' ? (
+                  <div className="explorer-empty">
+                    <p>{t('git.pr.notGitHubRemote')}</p>
+                  </div>
+                ) : prList?.state === 'ready' ? (
+                  <>
+                    <div className="sc-pr-toolbar">
+                      {prList.owner && prList.repo && (
+                        <span className="sc-pr-repo" title={`${prList.owner}/${prList.repo}`}>
+                          {prList.owner}/{prList.repo}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        className="sc-button-secondary sc-pr-create-toggle"
+                        disabled={busy}
+                        aria-expanded={creatingPr}
+                        onClick={() => setCreatingPr((prev) => !prev)}
+                      >
+                        <GitPullRequest size={13} aria-hidden="true" />
+                        <span>{t('git.pr.create')}</span>
+                      </button>
+                    </div>
+
+                    {creatingPr && (
+                      <div className="sc-pr-form">
+                        <div className="sc-pr-branches">
+                          <span className="sc-pr-head" title={status.branch ?? ''}>
+                            {t('git.pr.headBranch')}: <strong>{status.branch ?? 'HEAD'}</strong>
+                          </span>
+                          <label className="sc-pr-base-label">
+                            <span>{t('git.pr.baseBranch')}</span>
+                            <select
+                              className="sc-branch-select sc-pr-base-select"
+                              aria-label={t('git.pr.baseBranch')}
+                              value={prBase}
+                              disabled={busy || branchOptions.length === 0}
+                              onChange={(event) => setPrBase(event.target.value)}
+                            >
+                              {branchOptions.map((name) => (
+                                <option key={name} value={name}>
+                                  {name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+
+                        <input
+                          type="text"
+                          className="sc-input"
+                          value={prTitle}
+                          placeholder={t('git.pr.titlePlaceholder')}
+                          aria-label={t('git.pr.titlePlaceholder')}
+                          disabled={busy}
+                          autoFocus
+                          onChange={(event) => setPrTitle(event.target.value)}
+                        />
+
+                        <textarea
+                          className="sc-textarea"
+                          rows={3}
+                          value={prBody}
+                          placeholder={t('git.pr.bodyPlaceholder')}
+                          aria-label={t('git.pr.bodyPlaceholder')}
+                          disabled={busy}
+                          onChange={(event) => setPrBody(event.target.value)}
+                        />
+
+                        <label className="sc-pr-draft-check">
+                          <input
+                            type="checkbox"
+                            checked={prDraft}
+                            disabled={busy}
+                            onChange={(event) => setPrDraft(event.target.checked)}
+                          />
+                          <span>{t('git.pr.draft')}</span>
+                        </label>
+
+                        <div className="sc-new-branch-actions">
+                          <button
+                            type="button"
+                            className="sc-button-primary"
+                            disabled={busy || !prTitle.trim() || !prBase}
+                            onClick={() => void handleCreatePr()}
+                          >
+                            {t('git.pr.submit')}
+                          </button>
+                          <button
+                            type="button"
+                            className="sc-button-secondary"
+                            disabled={busy}
+                            onClick={() => {
+                              setCreatingPr(false)
+                              setPrTitle('')
+                              setPrBody('')
+                              setPrDraft(false)
+                            }}
+                          >
+                            {t('git.pr.cancel')}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="sc-changes">
+                      {prList.pullRequests.length === 0 ? (
+                        <div className="sc-empty-changes">{t('git.pr.empty')}</div>
+                      ) : (
+                        prList.pullRequests.map((pr) => (
+                          <div key={pr.number} className="sc-pr-row">
+                            <button
+                              type="button"
+                              className="sc-pr-main"
+                              title={pr.title}
+                              onClick={() => void handleOpenPr(pr.url)}
+                            >
+                              <div className="sc-pr-title-line">
+                                <span className="sc-pr-number">#{pr.number}</span>
+                                <span className="sc-pr-title">{pr.title}</span>
+                                {pr.draft && (
+                                  <span className="sc-pr-draft-badge">
+                                    {t('git.pr.draft')}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="sc-pr-meta">
+                                <span>
+                                  {pr.headBranch} → {pr.baseBranch}
+                                </span>
+                                <span>@{pr.author}</span>
+                              </div>
+                            </button>
+                            <IconButton
+                              label={t('git.pr.openInBrowser')}
+                              onClick={() => void handleOpenPr(pr.url)}
+                            >
+                              <ExternalLink />
+                            </IconButton>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </>
+                ) : null}
+              </div>
+            ) : (
+              <>
             <div className="sc-branch-bar">
               <div className="sc-branch-select-wrap">
                 <GitBranch size={14} aria-hidden="true" />
@@ -453,6 +740,8 @@ export function SourceControl() {
                 </>
               )}
             </div>
+              </>
+            )}
           </div>
         )
       )}

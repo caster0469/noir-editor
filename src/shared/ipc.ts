@@ -314,6 +314,46 @@ export type GitHubResult<T> =
   | { ok: true; value: T }
   | { ok: false; error: GitHubAuthError }
 
+export type GitHubPrRepoState =
+  | 'ready'
+  | 'notAuthenticated'
+  | 'noWorkspace'
+  | 'notARepository'
+  | 'notGitHubRemote'
+
+export type GitHubPullRequest = {
+  number: number
+  title: string
+  headBranch: string
+  baseBranch: string
+  author: string
+  url: string
+  draft: boolean
+}
+
+export type GitHubPrListResult = {
+  state: GitHubPrRepoState
+  owner: string | null
+  repo: string | null
+  pullRequests: GitHubPullRequest[]
+}
+
+export type GitHubPrRequest =
+  | { operation: 'list' }
+  | {
+      operation: 'create'
+      title: string
+      body: string
+      base: string
+      draft: boolean
+    }
+  | { operation: 'openUrl'; url: string }
+
+export type GitHubPrResponse =
+  | { type: 'list'; value: GitHubPrListResult }
+  | { type: 'created'; value: GitHubPullRequest }
+  | { type: 'ack' }
+
 export type GitRepoState =
   | 'ready'
   | 'noWorkspace'

@@ -227,6 +227,23 @@
       "invalidInput": "{{message}}",
       "commandFailed": "{{message}}",
       "io": "{{message}}"
+    },
+    "pr": {
+      "changesTab": "Changes",
+      "tab": "Pull Requests",
+      "create": "Create PR",
+      "submit": "Create",
+      "cancel": "Cancel",
+      "titlePlaceholder": "Pull request title",
+      "bodyPlaceholder": "Description (optional)",
+      "baseBranch": "Base branch",
+      "headBranch": "From",
+      "draft": "Draft",
+      "empty": "No open pull requests",
+      "loading": "Loading pull requests...",
+      "notAuthenticated": "Sign in to GitHub from the title bar to view and create pull requests.",
+      "notGitHubRemote": "The origin remote is not a GitHub repository.",
+      "openInBrowser": "Open on GitHub"
     }
   }
 }

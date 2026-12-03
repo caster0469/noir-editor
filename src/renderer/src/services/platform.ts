@@ -12,6 +12,10 @@ import type {
   GitHubAuthStatus,
   GitHubDeviceFlowStart,
   GitHubDevicePollResult,
+  GitHubPrListResult,
+  GitHubPrRequest,
+  GitHubPrResponse,
+  GitHubPullRequest,
   GitHubResult,
   GitBranch,
   GitError,
@@ -222,6 +226,60 @@ export async function githubOpenVerification(
   try {
     await invoke<GitHubAuthResponse>('github_auth', {
       request: { operation: 'openVerification', url }
+    })
+    return { ok: true, value: undefined }
+  } catch (error) {
+    return { ok: false, error: parseGitHubError(error) }
+  }
+}
+
+type GitHubPrValueResponse = Exclude<GitHubPrResponse, { type: 'ack' }>
+
+async function callGitHubPr<TValue>(
+  request: GitHubPrRequest,
+  expected: GitHubPrValueResponse['type']
+): Promise<GitHubResult<TValue>> {
+  try {
+    const response = await invoke<GitHubPrResponse>('github_pr', { request })
+    if (response.type !== expected) {
+      return {
+        ok: false,
+        error: { code: 'api', message: 'Unexpected response from GitHub PR API' }
+      }
+    }
+    return {
+      ok: true,
+      value: response.value as TValue
+    }
+  } catch (error) {
+    return { ok: false, error: parseGitHubError(error) }
+  }
+}
+
+export function githubListPullRequests(): Promise<
+  GitHubResult<GitHubPrListResult>
+> {
+  return callGitHubPr<GitHubPrListResult>({ operation: 'list' }, 'list')
+}
+
+export function githubCreatePullRequest(input: {
+  title: string
+  body: string
+  base: string
+  draft: boolean
+}): Promise<GitHubResult<GitHubPullRequest>> {
+  return callGitHubPr<GitHubPullRequest>(
+    { operation: 'create', ...input },
+    'created'
+  )
+}
+
+export async function githubOpenPullRequestUrl(
+  url: string
+): Promise<GitHubResult<void>> {
+  try {
+    await invoke<GitHubPrResponse>('github_pr', {
+      request: { operation: 'openUrl', url }
     })
     return { ok: true, value: undefined }
   } catch (error) {

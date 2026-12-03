@@ -447,3 +447,31 @@ pub fn pull(workspace_root: Option<&Path>) -> Result<(), GitError> {
     run_git_checked(&toplevel, &["pull"], token.as_deref())?;
     Ok(())
 }
+
+pub(crate) fn origin_remote_url(workspace_root: Option<&Path>) -> Result<Option<String>, GitError> {
+    let toplevel = repo_toplevel(workspace_root)?;
+    let output = run_git(&toplevel, &["remote", "get-url", "origin"], None)?;
+    if !output.status.success() {
+        return Ok(None);
+    }
+    let url = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if url.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(url))
+    }
+}
+
+pub(crate) fn current_branch_name(workspace_root: Option<&Path>) -> Result<Option<String>, GitError> {
+    let toplevel = repo_toplevel(workspace_root)?;
+    let output = run_git(&toplevel, &["symbolic-ref", "--short", "HEAD"], None)?;
+    if !output.status.success() {
+        return Ok(None);
+    }
+    let name = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if name.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(name))
+    }
+}
