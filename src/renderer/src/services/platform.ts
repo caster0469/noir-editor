@@ -6,6 +6,13 @@ import type {
   PreviewRequest,
   ProjectProcessRequest,
   ProjectProcessResponse,
+  GitHubAuthError,
+  GitHubAuthRequest,
+  GitHubAuthResponse,
+  GitHubAuthStatus,
+  GitHubDeviceFlowStart,
+  GitHubDevicePollResult,
+  GitHubResult,
   ErrorCode,
   EventName,
   Events,
@@ -130,4 +137,88 @@ export function livePreview(
   request: PreviewRequest
 ): Promise<Result<number | null>> {
   return runnerCall('live_preview', { request })
+}
+
+function parseGitHubError(error: unknown): GitHubAuthError {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    return error as GitHubAuthError
+  }
+  return {
+    code: 'api',
+    message: typeof error === 'string' ? error : 'Unknown error'
+  }
+}
+
+type GitHubValueResponse = Exclude<GitHubAuthResponse, { type: 'ack' }>
+
+async function callGitHubAuth<TValue>(
+  request: GitHubAuthRequest,
+  expected: GitHubValueResponse['type']
+): Promise<GitHubResult<TValue>> {
+  try {
+    const response = await invoke<GitHubAuthResponse>('github_auth', {
+      request
+    })
+    if (response.type !== expected) {
+      return {
+        ok: false,
+        error: { code: 'api', message: 'Unexpected response from GitHub auth' }
+      }
+    }
+    return {
+      ok: true,
+      value: response.value as TValue
+    }
+  } catch (error) {
+    return { ok: false, error: parseGitHubError(error) }
+  }
+}
+
+export function githubAuthStatus(): Promise<GitHubResult<GitHubAuthStatus>> {
+  return callGitHubAuth<GitHubAuthStatus>({ operation: 'status' }, 'status')
+}
+
+export function githubStartDeviceFlow(): Promise<
+  GitHubResult<GitHubDeviceFlowStart>
+> {
+  return callGitHubAuth<GitHubDeviceFlowStart>(
+    { operation: 'startDeviceFlow' },
+    'deviceFlow'
+  )
+}
+
+export function githubPollDeviceFlow(): Promise<
+  GitHubResult<GitHubDevicePollResult>
+> {
+  return callGitHubAuth<GitHubDevicePollResult>(
+    { operation: 'pollDeviceFlow' },
+    'poll'
+  )
+}
+
+export async function githubCancelDeviceFlow(): Promise<void> {
+  try {
+    await invoke<GitHubAuthResponse>('github_auth', {
+      request: { operation: 'cancelDeviceFlow' }
+    })
+  } catch {
+    // Ignore cancellation failures on cleanup.
+  }
+}
+
+export function githubLogout(): Promise<GitHubResult<GitHubAuthStatus>> {
+  return callGitHubAuth<GitHubAuthStatus>({ operation: 'logout' }, 'status')
+}
+
+export async function githubOpenVerification(
+  url: string
+): Promise<GitHubResult<void>> {
+  try {
+    await invoke<GitHubAuthResponse>('github_auth', {
+      request: { operation: 'openVerification', url }
+    })
+    return { ok: true, value: undefined }
+  } catch (error) {
+    return { ok: false, error: parseGitHubError(error) }
+  }
 }

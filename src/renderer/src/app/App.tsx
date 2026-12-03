@@ -1,7 +1,8 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import {
   AlertCircle,
   Braces,
+  CircleUser,
   FileText,
   Folders,
   Play,
@@ -9,13 +10,16 @@ import {
   Terminal,
   X
 } from 'lucide-react'
+import type { GitHubUser } from '../../../shared/ipc'
 import { Explorer } from '../components/Explorer'
+import { GitHubModal } from '../components/GitHubModal'
 import { IconButton } from '../components/IconButton'
 import { Settings } from '../components/Settings'
 import { StatusBar } from '../components/StatusBar'
 import { Welcome } from '../components/Welcome'
 import { execute, run } from '../features/actions'
 import { locale } from '../locales'
+import { githubAuthStatus } from '../services/platform'
 import { setSession, toggleTerminal, useSession } from '../stores/session'
 
 const EditorPane = lazy(() => import('../components/EditorPane'))
@@ -43,7 +47,24 @@ export function App() {
     }))
   const showSettings = useSession((state) => state.showSettings)
   const error = useSession((state) => state.error)
+  const [showGitHub, setShowGitHub] = useState(false)
+  const [githubUser, setGithubUser] = useState<GitHubUser | null>(null)
   const t = locale.t.bind(locale)
+
+  useEffect(() => {
+    if (!ready) return
+    let active = true
+    const load = async () => {
+      const result = await githubAuthStatus()
+      if (active && result.ok) {
+        setGithubUser(result.value.user)
+      }
+    }
+    void load()
+    return () => {
+      active = false
+    }
+  }, [ready])
 
   return (
     <div className="app">
@@ -85,6 +106,19 @@ export function App() {
             onClick={toggleTerminal}
           >
             <Terminal />
+          </IconButton>
+          <IconButton
+            className={`activity-account${githubUser ? ' is-connected' : ''}`}
+            label={
+              githubUser
+                ? t('github.signedInAs', { login: githubUser.login })
+                : t('github.title')
+            }
+            aria-pressed={showGitHub}
+            disabled={!ready}
+            onClick={() => setShowGitHub(true)}
+          >
+            <CircleUser />
           </IconButton>
           <IconButton
             className="activity-settings"
@@ -191,6 +225,12 @@ export function App() {
         </div>
       </div>
       <StatusBar />
+      <GitHubModal
+        open={showGitHub}
+        user={githubUser}
+        onUserChange={setGithubUser}
+        onClose={() => setShowGitHub(false)}
+      />
     </div>
   )
 }

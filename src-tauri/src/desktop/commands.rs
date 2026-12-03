@@ -106,6 +106,51 @@ pub async fn open_local_url(window: Webview, id: u64, url: String) -> Result<()>
     .map_err(|_| Error::Io)?
 }
 
+#[tauri::command]
+pub async fn github_auth(
+    window: Webview,
+    request: crate::github::Request,
+) -> std::result::Result<crate::github::Response, crate::github::GitHubError> {
+    windows::verified_session(&window).map_err(|_| crate::github::GitHubError::Api {
+        message: "Unverified editor session".to_string(),
+    })?;
+    let state = window.app_handle().state::<crate::github::GitHubState>();
+    match request {
+        crate::github::Request::Status => {
+            let status = crate::github::status().await?;
+            Ok(crate::github::Response::Status(status))
+        }
+        crate::github::Request::StartDeviceFlow => {
+            let flow = crate::github::start_device_flow(&state).await?;
+            Ok(crate::github::Response::DeviceFlow(flow))
+        }
+        crate::github::Request::PollDeviceFlow => {
+            let result = crate::github::poll_device_flow(&state).await?;
+            Ok(crate::github::Response::Poll(result))
+        }
+        crate::github::Request::CancelDeviceFlow => {
+            crate::github::cancel_device_flow(&state);
+            Ok(crate::github::Response::Ack)
+        }
+        crate::github::Request::Logout => {
+            let status = crate::github::logout(&state)?;
+            Ok(crate::github::Response::Status(status))
+        }
+        crate::github::Request::OpenVerification { url } => {
+            let parsed = crate::github::validate_verification_url(&url)?;
+            tauri::async_runtime::spawn_blocking(move || open_in_browser(&parsed))
+                .await
+                .map_err(|_| crate::github::GitHubError::Api {
+                    message: "Failed to launch browser".to_string(),
+                })?
+                .map_err(|_| crate::github::GitHubError::Api {
+                    message: "Failed to open verification URL in browser".to_string(),
+                })?;
+            Ok(crate::github::Response::Ack)
+        }
+    }
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn open_in_browser(url: &tauri::Url) -> Result<()> {
     #[cfg(target_os = "macos")]
