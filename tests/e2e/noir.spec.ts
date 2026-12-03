@@ -820,7 +820,7 @@ test('Run Manager detects on demand and streams the explicitly selected command'
   const localUrl = manager.getByLabel('Local URL')
   await expect(localUrl.locator('option')).toHaveCount(2)
   const showPreview = manager.getByRole('button', { name: 'Show preview' })
-  const reload = manager.getByRole('button', { name: 'Reload preview' })
+  const reload = manager.getByRole('button', { name: 'Reload' })
   await showPreview.click()
   await expect(manager.getByRole('alert')).toBeVisible()
   expect(requests.at(-1)).toBe('preview:show')
@@ -829,7 +829,7 @@ test('Run Manager detects on demand and streams the explicitly selected command'
   await reload.click()
   await manager.getByRole('button', { name: 'Hide preview' }).click()
   await showPreview.click()
-  await manager.getByRole('button', { name: 'Close preview' }).click()
+  await manager.getByRole('button', { name: 'Close' }).click()
   await expect(reload).toHaveCount(0)
   expect(requests.slice(-5)).toEqual([
     'preview:show',
@@ -840,7 +840,7 @@ test('Run Manager detects on demand and streams the explicitly selected command'
   ])
   await manager.getByRole('button', { name: 'Test child preview' }).click()
   await manager.getByRole('button', { name: 'Widen test preview' }).click()
-  await manager.getByRole('button', { name: 'Close preview' }).click()
+  await manager.getByRole('button', { name: 'Close' }).click()
   expect(requests.slice(-3)).toEqual([
     'preview:showEmbedded:33',
     'preview:resize:45',

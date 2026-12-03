@@ -90,7 +90,11 @@ svg {
   border-radius: 3px;
   color: var(--secondary);
 }
-.icon-button:hover,
+.icon-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.icon-button:not(:disabled):hover,
 .icon-button:focus-visible {
   background: var(--hover);
   color: var(--text);
@@ -725,6 +729,94 @@ svg {
 .run-controls button:not(:disabled):hover,
 .bottom-views button:hover {
   background: var(--hover);
+}
+
+.run-url-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.run-url-row select {
+  flex: 1;
+}
+
+.run-preview-controls {
+  display: grid;
+  gap: 6px;
+  margin-block: 8px;
+}
+
+.run-preview-primary,
+.run-preview-secondary button,
+.run-preview-test button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--control);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.run-preview-primary {
+  width: 100%;
+  font-weight: 560;
+  background: var(--selected);
+  border-color: var(--secondary);
+}
+
+.run-preview-primary svg {
+  width: 14px;
+  height: 14px;
+}
+
+.run-preview-secondary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.run-preview-secondary button {
+  padding: 4px 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.run-preview-test {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.run-preview-test button {
+  width: 100%;
+  padding: 4px 8px;
+  border-color: var(--border);
+  background: transparent;
+  color: var(--secondary);
+}
+
+.run-preview-primary:disabled,
+.run-preview-secondary button:disabled,
+.run-preview-test button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.run-preview-primary:not(:disabled):hover,
+.run-preview-secondary button:not(:disabled):hover,
+.run-preview-test button:not(:disabled):hover {
+  background: var(--hover);
+  color: var(--text);
 }
 
 .bottom-views {

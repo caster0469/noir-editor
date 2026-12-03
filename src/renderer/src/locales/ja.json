@@ -165,8 +165,8 @@
     "externalPreview": "内蔵プレビューを利用できないため、外部ブラウザーで開きました。",
     "previewActions": {
       "hide": "プレビューを隠す",
-      "reload": "プレビューを再読み込み",
-      "destroy": "プレビューを閉じる"
+      "reload": "再読み込み",
+      "destroy": "閉じる"
     }
   }
 }
