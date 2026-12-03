@@ -165,8 +165,8 @@
     "externalPreview": "The built-in preview is unavailable. Opened in your browser.",
     "previewActions": {
       "hide": "Hide preview",
-      "reload": "Reload preview",
-      "destroy": "Close preview"
+      "reload": "Reload",
+      "destroy": "Close"
     }
   }
 }

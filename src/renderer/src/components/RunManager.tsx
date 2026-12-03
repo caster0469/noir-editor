@@ -1,5 +1,5 @@
-import { RefreshCw } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Copy, ExternalLink, Eye, EyeOff, RefreshCw } from 'lucide-react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type {
   EnvironmentDetection,
@@ -155,14 +155,20 @@ export default function RunManager({
   const [urls, setUrls] = useState<string[]>([])
   const [selectedUrl, setSelectedUrl] = useState('')
   const [urlError, setUrlError] = useState<ErrorCode | 'clipboard'>()
+  const localUrlId = useId()
   const [previewToken, setPreviewToken] = useState<number | null>(null)
+  const [previewVisible, setPreviewVisible] = useState(false)
   const [embeddedRequested, setEmbeddedRequested] = useState(false)
   const [externalPreview, setExternalPreview] = useState(false)
   const lastClosed = useRef(0)
   useEffect(() => {
     const subscription = noir.on('previewClosed', (token) => {
       lastClosed.current = Math.max(lastClosed.current, token)
-      setPreviewToken((current) => (current === token ? null : current))
+      setPreviewToken((current) => {
+        if (current !== token) return current
+        setPreviewVisible(false)
+        return null
+      })
     })
     return () => {
       void subscription.then((unsubscribe) => unsubscribe())
@@ -298,6 +304,7 @@ export default function RunManager({
       ) {
         await unwrap(openLocalUrl(request.id, request.url))
         setPreviewToken(null)
+        setPreviewVisible(false)
         setExternalPreview(true)
       } else if (result.ok) {
         if (
@@ -306,13 +313,17 @@ export default function RunManager({
         ) {
           setEmbeddedRequested(request.operation === 'showEmbedded')
         }
-        setPreviewToken(
+        const nextToken =
           result.value !== null && result.value > lastClosed.current
             ? result.value
             : null
-        )
+        setPreviewToken(nextToken)
+        setPreviewVisible(nextToken !== null && request.operation !== 'hide')
       } else {
-        if (result.error === 'missing') setPreviewToken(null)
+        if (result.error === 'missing') {
+          setPreviewToken(null)
+          setPreviewVisible(false)
+        }
         setUrlError(result.error)
       }
     } catch (error) {
@@ -474,34 +485,107 @@ export default function RunManager({
           </div>
           {status?.action === 'run' && currentUrl && (
             <>
-              <label className="run-command">
-                {t('runner.localUrl')}
-                <select
-                  value={currentUrl}
-                  onChange={(event) => setSelectedUrl(event.target.value)}
-                >
-                  {urls.map((url) => (
-                    <option key={url} value={url}>
-                      {url}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div className="run-controls">
-                <button
-                  type="button"
-                  disabled={pending || status.state !== 'running'}
-                  title={t('runner.previewFallback')}
-                  onClick={() =>
-                    void preview({
-                      operation: 'show',
-                      id: status.id,
-                      url: currentUrl
-                    })
-                  }
-                >
-                  {t('runner.showPreview')}
-                </button>
+              <div className="run-command">
+                <label htmlFor={localUrlId}>{t('runner.localUrl')}</label>
+                <div className="run-url-row">
+                  <select
+                    id={localUrlId}
+                    value={currentUrl}
+                    onChange={(event) => setSelectedUrl(event.target.value)}
+                  >
+                    {urls.map((url) => (
+                      <option key={url} value={url}>
+                        {url}
+                      </option>
+                    ))}
+                  </select>
+                  <IconButton
+                    label={t('runner.copyUrl')}
+                    disabled={pending || status.state !== 'running'}
+                    onClick={() => {
+                      setUrlError(undefined)
+                      void navigator.clipboard
+                        .writeText(currentUrl)
+                        .catch(() => setUrlError('clipboard'))
+                    }}
+                  >
+                    <Copy />
+                  </IconButton>
+                  <IconButton
+                    label={t('runner.openBrowser')}
+                    disabled={pending || status.state !== 'running'}
+                    onClick={() => {
+                      setUrlError(undefined)
+                      void unwrap(openLocalUrl(status.id, currentUrl)).catch(
+                        (error) => setUrlError(clientError(error))
+                      )
+                    }}
+                  >
+                    <ExternalLink />
+                  </IconButton>
+                </div>
+              </div>
+              <div className="run-preview-controls">
+                {previewToken !== null && previewVisible ? (
+                  <button
+                    type="button"
+                    className="run-preview-primary"
+                    disabled={pending}
+                    onClick={() =>
+                      void preview({ operation: 'hide', token: previewToken })
+                    }
+                  >
+                    <EyeOff aria-hidden="true" />
+                    <span>{t('runner.previewActions.hide')}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="run-preview-primary"
+                    disabled={pending || status.state !== 'running'}
+                    title={t('runner.previewFallback')}
+                    onClick={() =>
+                      void preview({
+                        operation: 'show',
+                        id: status.id,
+                        url: currentUrl
+                      })
+                    }
+                  >
+                    <Eye aria-hidden="true" />
+                    <span>{t('runner.showPreview')}</span>
+                  </button>
+                )}
+                {previewToken !== null && previewVisible && (
+                  <div className="run-preview-secondary">
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() =>
+                        void preview({
+                          operation: 'reload',
+                          token: previewToken
+                        })
+                      }
+                    >
+                      {t('runner.previewActions.reload')}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() =>
+                        void preview({
+                          operation: 'destroy',
+                          token: previewToken
+                        })
+                      }
+                    >
+                      {t('runner.previewActions.destroy')}
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div className="run-preview-test">
                 <button
                   type="button"
                   disabled={pending || status.state !== 'running'}
@@ -516,58 +600,23 @@ export default function RunManager({
                 >
                   {t('runner.showEmbeddedPreview')}
                 </button>
-                {embeddedRequested && previewToken !== null && (
-                  <button
-                    type="button"
-                    disabled={pending}
-                    onClick={() =>
-                      void preview({
-                        operation: 'resize',
-                        token: previewToken,
-                        width: 45
-                      })
-                    }
-                  >
-                    {t('runner.resizeEmbeddedPreview')}
-                  </button>
-                )}
-                {previewToken !== null &&
-                  (['hide', 'reload', 'destroy'] as const).map((operation) => (
+                {embeddedRequested &&
+                  previewToken !== null &&
+                  previewVisible && (
                     <button
                       type="button"
-                      key={operation}
                       disabled={pending}
                       onClick={() =>
-                        void preview({ operation, token: previewToken })
+                        void preview({
+                          operation: 'resize',
+                          token: previewToken,
+                          width: 45
+                        })
                       }
                     >
-                      {t(`runner.previewActions.${operation}`)}
+                      {t('runner.resizeEmbeddedPreview')}
                     </button>
-                  ))}
-                <button
-                  type="button"
-                  disabled={pending || status.state !== 'running'}
-                  onClick={() => {
-                    setUrlError(undefined)
-                    void unwrap(openLocalUrl(status.id, currentUrl)).catch(
-                      (error) => setUrlError(clientError(error))
-                    )
-                  }}
-                >
-                  {t('runner.openBrowser')}
-                </button>
-                <button
-                  type="button"
-                  disabled={pending || status.state !== 'running'}
-                  onClick={() => {
-                    setUrlError(undefined)
-                    void navigator.clipboard
-                      .writeText(currentUrl)
-                      .catch(() => setUrlError('clipboard'))
-                  }}
-                >
-                  {t('runner.copyUrl')}
-                </button>
+                  )}
               </div>
               {externalPreview && status.state === 'running' && (
                 <p role="status">{t('runner.externalPreview')}</p>
