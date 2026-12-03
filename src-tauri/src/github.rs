@@ -8,6 +8,7 @@ const DEVICE_CODE_URL: &str = "https://github.com/login/device/code";
 const ACCESS_TOKEN_URL: &str = "https://github.com/login/oauth/access_token";
 const USER_API_URL: &str = "https://api.github.com/user";
 const OAUTH_SCOPE: &str = "repo read:user";
+const DEFAULT_GITHUB_CLIENT_ID: &str = "Ov23liaR5rARHXypw2G6";
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -124,7 +125,7 @@ pub fn client_id() -> Result<String, GitHubError> {
             return Ok(trimmed.to_string());
         }
     }
-    Err(GitHubError::MissingClientId)
+    Ok(DEFAULT_GITHUB_CLIENT_ID.to_string())
 }
 
 fn http_client() -> Result<reqwest::Client, GitHubError> {
