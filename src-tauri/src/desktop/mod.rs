@@ -28,7 +28,8 @@ pub fn run() -> tauri::Result<()> {
             commands::open_local_url,
             commands::live_preview,
             commands::detect_environment,
-            commands::github_auth
+            commands::github_auth,
+            commands::git
         ])
         .setup(|app| {
             let path = app.path().app_config_dir()?.join("settings.json");

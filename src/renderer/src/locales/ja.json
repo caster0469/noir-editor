@@ -195,5 +195,38 @@
       "api": "GitHub エラー: {{message}}",
       "clipboard": "クリップボードにコピーできませんでした。"
     }
+  },
+  "git": {
+    "title": "ソース管理",
+    "show": "ソース管理を表示",
+    "hide": "ソース管理を非表示",
+    "refresh": "更新",
+    "branch": "現在のブランチ",
+    "newBranch": "ブランチを作成",
+    "branchPlaceholder": "新しいブランチ名",
+    "createBranch": "作成",
+    "cancel": "キャンセル",
+    "commitPlaceholder": "コミットメッセージ",
+    "commit": "コミット",
+    "push": "Push",
+    "pull": "Pull",
+    "staged": "ステージ済みの変更",
+    "unstaged": "未ステージの変更",
+    "stageAll": "すべての変更をステージ",
+    "unstageAll": "すべてのステージを解除",
+    "stageFile": "変更をステージ",
+    "unstageFile": "ステージを解除",
+    "noChanges": "変更はありません",
+    "noWorkspace": "ソース管理を使用するにはフォルダーを開いてください。",
+    "gitNotInstalled": "Git がインストールされていないか、PATH に見つかりません。",
+    "notARepository": "現在のフォルダーは Git リポジトリではありません。",
+    "errors": {
+      "noWorkspace": "フォルダーが開かれていません。",
+      "gitNotInstalled": "Git がインストールされていないか、PATH に見つかりません。",
+      "notARepository": "現在のフォルダーは Git リポジトリではありません。",
+      "invalidInput": "{{message}}",
+      "commandFailed": "{{message}}",
+      "io": "{{message}}"
+    }
   }
 }

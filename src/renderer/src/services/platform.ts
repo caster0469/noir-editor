@@ -13,6 +13,12 @@ import type {
   GitHubDeviceFlowStart,
   GitHubDevicePollResult,
   GitHubResult,
+  GitBranch,
+  GitError,
+  GitRequest,
+  GitResponse,
+  GitResult,
+  GitStatus,
   ErrorCode,
   EventName,
   Events,
@@ -221,4 +227,83 @@ export async function githubOpenVerification(
   } catch (error) {
     return { ok: false, error: parseGitHubError(error) }
   }
+}
+
+function parseGitError(error: unknown): GitError {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    return error as GitError
+  }
+  return {
+    code: 'io',
+    message: typeof error === 'string' ? error : 'Unknown error'
+  }
+}
+
+type GitValueResponse = Exclude<GitResponse, { type: 'ack' }>
+
+async function callGitValue<TValue>(
+  request: GitRequest,
+  expected: GitValueResponse['type']
+): Promise<GitResult<TValue>> {
+  try {
+    const response = await invoke<GitResponse>('git', { request })
+    if (response.type !== expected) {
+      return {
+        ok: false,
+        error: { code: 'io', message: 'Unexpected response from Git command' }
+      }
+    }
+    return {
+      ok: true,
+      value: response.value as TValue
+    }
+  } catch (error) {
+    return { ok: false, error: parseGitError(error) }
+  }
+}
+
+async function callGitAck(request: GitRequest): Promise<GitResult<void>> {
+  try {
+    await invoke<GitResponse>('git', { request })
+    return { ok: true, value: undefined }
+  } catch (error) {
+    return { ok: false, error: parseGitError(error) }
+  }
+}
+
+export function gitStatus(): Promise<GitResult<GitStatus>> {
+  return callGitValue<GitStatus>({ operation: 'status' }, 'status')
+}
+
+export function gitBranches(): Promise<GitResult<GitBranch[]>> {
+  return callGitValue<GitBranch[]>({ operation: 'branches' }, 'branches')
+}
+
+export function gitCheckout(
+  branch: string,
+  create = false
+): Promise<GitResult<void>> {
+  return callGitAck({ operation: 'checkout', branch, create })
+}
+
+export function gitStage(path: string | null = null): Promise<GitResult<void>> {
+  return callGitAck({ operation: 'stage', path })
+}
+
+export function gitUnstage(
+  path: string | null = null
+): Promise<GitResult<void>> {
+  return callGitAck({ operation: 'unstage', path })
+}
+
+export function gitCommit(message: string): Promise<GitResult<void>> {
+  return callGitAck({ operation: 'commit', message })
+}
+
+export function gitPush(): Promise<GitResult<void>> {
+  return callGitAck({ operation: 'push' })
+}
+
+export function gitPull(): Promise<GitResult<void>> {
+  return callGitAck({ operation: 'pull' })
 }

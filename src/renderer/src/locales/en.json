@@ -195,5 +195,38 @@
       "api": "GitHub error: {{message}}",
       "clipboard": "Could not copy to clipboard."
     }
+  },
+  "git": {
+    "title": "Source Control",
+    "show": "Show Source Control",
+    "hide": "Hide Source Control",
+    "refresh": "Refresh",
+    "branch": "Current branch",
+    "newBranch": "Create branch",
+    "branchPlaceholder": "New branch name",
+    "createBranch": "Create",
+    "cancel": "Cancel",
+    "commitPlaceholder": "Message",
+    "commit": "Commit",
+    "push": "Push",
+    "pull": "Pull",
+    "staged": "Staged Changes",
+    "unstaged": "Changes",
+    "stageAll": "Stage All Changes",
+    "unstageAll": "Unstage All Changes",
+    "stageFile": "Stage Changes",
+    "unstageFile": "Unstage Changes",
+    "noChanges": "No changes",
+    "noWorkspace": "Open a folder to use Source Control.",
+    "gitNotInstalled": "Git is not installed or not found in PATH.",
+    "notARepository": "The current folder is not a Git repository.",
+    "errors": {
+      "noWorkspace": "No folder is open.",
+      "gitNotInstalled": "Git is not installed or not found in PATH.",
+      "notARepository": "The current folder is not a Git repository.",
+      "invalidInput": "{{message}}",
+      "commandFailed": "{{message}}",
+      "io": "{{message}}"
+    }
   }
 }
