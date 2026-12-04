@@ -475,3 +475,64 @@ pub(crate) fn current_branch_name(workspace_root: Option<&Path>) -> Result<Optio
         Ok(Some(name))
     }
 }
+
+fn validate_repo_dir_name(name: &str) -> Result<String, GitError> {
+    let trimmed = name.trim();
+    if trimmed.is_empty()
+        || trimmed == "."
+        || trimmed == ".."
+        || trimmed.starts_with('-')
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains('\0')
+        || trimmed.chars().any(|ch| ch.is_control())
+    {
+        return Err(GitError::InvalidInput {
+            message: "Invalid repository name".to_string(),
+        });
+    }
+    Ok(trimmed.to_string())
+}
+
+pub fn clone_repo(
+    clone_url: &str,
+    parent_dir: &Path,
+    repo_name: &str,
+) -> Result<PathBuf, GitError> {
+    let parsed_url =
+        crate::github::validate_github_url(clone_url.trim()).map_err(|_| GitError::InvalidInput {
+            message: "Invalid GitHub repository URL".to_string(),
+        })?;
+    if parsed_url.as_str().chars().any(|ch| ch.is_control()) {
+        return Err(GitError::InvalidInput {
+            message: "Invalid GitHub repository URL".to_string(),
+        });
+    }
+
+    let clean_name = validate_repo_dir_name(repo_name)?;
+    if !parent_dir.is_dir() {
+        return Err(GitError::InvalidInput {
+            message: "Selected destination is not a directory".to_string(),
+        });
+    }
+
+    let target_dir = parent_dir.join(&clean_name);
+    if target_dir.exists() {
+        return Err(GitError::InvalidInput {
+            message: format!("Destination already exists: {clean_name}"),
+        });
+    }
+
+    let target_str = target_dir.to_str().ok_or_else(|| GitError::InvalidInput {
+        message: "Invalid destination path".to_string(),
+    })?;
+    let token = crate::github::load_token().ok().flatten();
+
+    run_git_checked(
+        parent_dir,
+        &["clone", "--", parsed_url.as_str(), target_str],
+        token.as_deref(),
+    )?;
+
+    Ok(target_dir)
+}

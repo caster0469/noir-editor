@@ -1,5 +1,6 @@
 import {
   AlertCircle,
+  Download,
   ExternalLink,
   GitBranch,
   GitBranchPlus,
@@ -67,7 +68,7 @@ function parentDir(path: string): string {
   return index >= 0 ? path.slice(0, index) : ''
 }
 
-export function SourceControl() {
+export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
   const t = locale.t.bind(locale)
   const project = useSession((state) => state.project)
   const activePath = useSession(
@@ -120,6 +121,8 @@ export function SourceControl() {
           return t('github.errors.missingClientId')
         case 'noPendingFlow':
           return t('github.errors.noPendingFlow')
+        case 'notAuthenticated':
+          return t('github.errors.notAuthenticated')
         case 'invalidUrl':
           return t('github.errors.invalidUrl')
         case 'keychain':
@@ -383,6 +386,14 @@ export function SourceControl() {
       {!status ? null : status.state === 'noWorkspace' ? (
         <div className="explorer-empty">
           <p>{t('git.noWorkspace')}</p>
+          <button
+            type="button"
+            className="sc-button-secondary sc-empty-action"
+            onClick={onCloneRepo}
+          >
+            <Download size={13} />
+            <span>{t('github.clone.action')}</span>
+          </button>
         </div>
       ) : status.state === 'gitNotInstalled' ? (
         <div className="explorer-empty">

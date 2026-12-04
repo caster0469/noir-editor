@@ -187,6 +187,7 @@
     "errors": {
       "missingClientId": "GitHub Client ID (NOIR_GITHUB_CLIENT_ID) is not configured. Set the NOIR_GITHUB_CLIENT_ID environment variable and restart Noir.",
       "noPendingFlow": "No active authorization session. Please start again.",
+      "notAuthenticated": "Please sign in to GitHub first.",
       "invalidUrl": "The verification URL is invalid.",
       "expired": "The authorization code expired. Please start again.",
       "denied": "GitHub authorization was canceled.",
@@ -194,6 +195,18 @@
       "network": "Network error while contacting GitHub: {{message}}",
       "api": "GitHub error: {{message}}",
       "clipboard": "Could not copy to clipboard."
+    },
+    "clone": {
+      "action": "Clone from GitHub",
+      "title": "Clone from GitHub",
+      "notAuthenticated": "Sign in with your GitHub account to browse and clone your repositories.",
+      "searchPlaceholder": "Search repositories...",
+      "loading": "Loading repositories…",
+      "empty": "No repositories found.",
+      "noMatch": "No matching repositories.",
+      "private": "Private",
+      "cloning": "Cloning {{repo}}…",
+      "refresh": "Refresh repositories"
     }
   },
   "git": {

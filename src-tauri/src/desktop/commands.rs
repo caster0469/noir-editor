@@ -201,6 +201,98 @@ pub async fn github_pr(
 }
 
 #[tauri::command]
+pub async fn github_repos(
+    window: Webview,
+) -> std::result::Result<Vec<crate::github::GitHubRepository>, crate::github::GitHubError> {
+    windows::verified_session(&window).map_err(|_| crate::github::GitHubError::Api {
+        message: "Unverified editor session".to_string(),
+    })?;
+    crate::github::list_repositories().await
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "operation", rename_all = "camelCase", deny_unknown_fields)]
+pub enum CloneRequest {
+    PickDestination,
+    #[serde(rename_all = "camelCase")]
+    Clone {
+        clone_url: String,
+        name: String,
+        parent_dir: PathBuf,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(tag = "type", content = "value", rename_all = "camelCase")]
+pub enum CloneResponse {
+    Destination(Option<String>),
+    Cloned(Value),
+}
+
+#[tauri::command]
+pub async fn github_clone(
+    window: Webview,
+    request: CloneRequest,
+) -> std::result::Result<CloneResponse, crate::git::GitError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = window.app_handle();
+        let state = app.state::<State>();
+        let session = windows::verified_session(&window).map_err(|_| crate::git::GitError::Io {
+            message: "Unverified editor session".to_string(),
+        })?;
+
+        match request {
+            CloneRequest::PickDestination => {
+                let _dialog = lock(&session.dialog).map_err(|_| crate::git::GitError::Io {
+                    message: "Failed to acquire dialog lock".to_string(),
+                })?;
+                let loc = locale(&state).map_err(|_| crate::git::GitError::Io {
+                    message: "Failed to read locale".to_string(),
+                })?;
+                let title = match loc {
+                    Locale::Ja => "クローン先のフォルダーを選択",
+                    Locale::En => "Select Clone Destination",
+                };
+                let selection = app
+                    .dialog()
+                    .file()
+                    .set_parent(&window.window())
+                    .set_title(title)
+                    .blocking_pick_folder();
+                let path = match selection {
+                    Some(selected) => {
+                        let resolved = selected.into_path().map_err(|_| {
+                            crate::git::GitError::InvalidInput {
+                                message: "Invalid destination folder".to_string(),
+                            }
+                        })?;
+                        Some(resolved.to_string_lossy().into_owned())
+                    }
+                    None => None,
+                };
+                Ok(CloneResponse::Destination(path))
+            }
+            CloneRequest::Clone {
+                clone_url,
+                name,
+                parent_dir,
+            } => {
+                let target_dir = crate::git::clone_repo(&clone_url, &parent_dir, &name)?;
+                let project = open_project(&window, &state, &session, &target_dir, false)
+                    .map_err(|error| crate::git::GitError::Io {
+                        message: format!("Failed to open cloned project: {error:?}"),
+                    })?;
+                Ok(CloneResponse::Cloned(project))
+            }
+        }
+    })
+    .await
+    .map_err(|_| crate::git::GitError::Io {
+        message: "Clone task failed".to_string(),
+    })?
+}
+
+#[tauri::command]
 pub async fn git(
     window: Webview,
     request: crate::git::Request,

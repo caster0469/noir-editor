@@ -16,6 +16,8 @@ import type {
   GitHubPrRequest,
   GitHubPrResponse,
   GitHubPullRequest,
+  GitHubRepository,
+  GitHubCloneResponse,
   GitHubResult,
   GitBranch,
   GitError,
@@ -23,6 +25,7 @@ import type {
   GitResponse,
   GitResult,
   GitStatus,
+  Project,
   ErrorCode,
   EventName,
   Events,
@@ -364,4 +367,55 @@ export function gitPush(): Promise<GitResult<void>> {
 
 export function gitPull(): Promise<GitResult<void>> {
   return callGitAck({ operation: 'pull' })
+}
+
+export async function githubListRepositories(): Promise<
+  GitHubResult<GitHubRepository[]>
+> {
+  try {
+    const value = await invoke<GitHubRepository[]>('github_repos')
+    return { ok: true, value }
+  } catch (error) {
+    return { ok: false, error: parseGitHubError(error) }
+  }
+}
+
+export async function githubPickCloneDestination(): Promise<
+  GitResult<string | null>
+> {
+  try {
+    const response = await invoke<GitHubCloneResponse>('github_clone', {
+      request: { operation: 'pickDestination' }
+    })
+    if (response.type !== 'destination') {
+      return {
+        ok: false,
+        error: { code: 'io', message: 'Unexpected response from clone picker' }
+      }
+    }
+    return { ok: true, value: response.value }
+  } catch (error) {
+    return { ok: false, error: parseGitError(error) }
+  }
+}
+
+export async function githubCloneRepository(input: {
+  cloneUrl: string
+  name: string
+  parentDir: string
+}): Promise<GitResult<Project>> {
+  try {
+    const response = await invoke<GitHubCloneResponse>('github_clone', {
+      request: { operation: 'clone', ...input }
+    })
+    if (response.type !== 'cloned') {
+      return {
+        ok: false,
+        error: { code: 'io', message: 'Unexpected response from git clone' }
+      }
+    }
+    return { ok: true, value: response.value }
+  } catch (error) {
+    return { ok: false, error: parseGitError(error) }
+  }
 }

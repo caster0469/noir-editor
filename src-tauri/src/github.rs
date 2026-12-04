@@ -7,6 +7,8 @@ const TOKEN_USER: &str = "github-oauth-token";
 const DEVICE_CODE_URL: &str = "https://github.com/login/device/code";
 const ACCESS_TOKEN_URL: &str = "https://github.com/login/oauth/access_token";
 const USER_API_URL: &str = "https://api.github.com/user";
+const USER_REPOS_API_URL: &str =
+    "https://api.github.com/user/repos?sort=updated&per_page=100&affiliation=owner,collaborator,organization_member";
 const OAUTH_SCOPE: &str = "repo read:user";
 const DEFAULT_GITHUB_CLIENT_ID: &str = "Ov23liaR5rARHXypw2G6";
 
@@ -49,6 +51,7 @@ pub enum DevicePollResult {
 pub enum GitHubError {
     MissingClientId,
     NoPendingFlow,
+    NotAuthenticated,
     InvalidUrl,
     Keychain { message: String },
     Network { message: String },
@@ -849,6 +852,77 @@ pub async fn create_pull_request(
         })?;
 
     Ok(GitHubPullRequest::from(created))
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubRepository {
+    pub full_name: String,
+    pub name: String,
+    pub private: bool,
+    pub clone_url: String,
+    pub description: Option<String>,
+    pub updated_at: String,
+}
+
+#[derive(Deserialize)]
+struct GitHubRepoApi {
+    full_name: String,
+    name: String,
+    private: bool,
+    clone_url: String,
+    description: Option<String>,
+    updated_at: String,
+}
+
+impl From<GitHubRepoApi> for GitHubRepository {
+    fn from(repo: GitHubRepoApi) -> Self {
+        Self {
+            full_name: repo.full_name,
+            name: repo.name,
+            private: repo.private,
+            clone_url: repo.clone_url,
+            description: repo.description,
+            updated_at: repo.updated_at,
+        }
+    }
+}
+
+pub async fn list_repositories() -> Result<Vec<GitHubRepository>, GitHubError> {
+    let Some(token) = load_token()? else {
+        return Err(GitHubError::NotAuthenticated);
+    };
+
+    let client = http_client()?;
+    let response = client
+        .get(USER_REPOS_API_URL)
+        .bearer_auth(&token)
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .send()
+        .await
+        .map_err(|error| GitHubError::Network {
+            message: error.to_string(),
+        })?;
+
+    if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+        let _ = delete_token();
+        return Err(GitHubError::NotAuthenticated);
+    }
+
+    if !response.status().is_success() {
+        let message = extract_api_error(response).await;
+        return Err(GitHubError::Api { message });
+    }
+
+    let items = response
+        .json::<Vec<GitHubRepoApi>>()
+        .await
+        .map_err(|error| GitHubError::Api {
+            message: error.to_string(),
+        })?;
+
+    Ok(items.into_iter().map(GitHubRepository::from).collect())
 }
 
 #[cfg(test)]
