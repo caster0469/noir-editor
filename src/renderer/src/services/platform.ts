@@ -2,6 +2,7 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { projectProcessRequestSchema, schemas } from '../../../shared/ipc'
 import type {
   EnvironmentDetection,
+  InstallToolResponse,
   RequiredTool,
   PreviewRequest,
   ProjectProcessRequest,
@@ -132,6 +133,12 @@ export function detectEnvironment(tool: RequiredTool, refresh: boolean) {
     tool,
     refresh
   })
+}
+
+export function installTool(
+  tool: RequiredTool
+): Promise<Result<InstallToolResponse>> {
+  return runnerCall<InstallToolResponse>('install_tool', { tool })
 }
 
 export function projectProcess(

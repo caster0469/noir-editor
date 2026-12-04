@@ -28,6 +28,7 @@ pub fn run() -> tauri::Result<()> {
             commands::open_local_url,
             commands::live_preview,
             commands::detect_environment,
+            commands::install_tool,
             commands::github_auth,
             commands::github_pr,
             commands::github_repos,

@@ -51,6 +51,7 @@ pub struct Detection {
     path: Option<PathBuf>,
     version: Option<String>,
     error: Option<DetectionError>,
+    can_install: bool,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -89,6 +90,167 @@ impl EnvironmentCache {
     }
 }
 
+pub enum InstallPlan {
+    Command { command: Command, display: String },
+    Url(&'static str),
+}
+
+pub fn install_plan(tool: Tool) -> InstallPlan {
+    install_plan_with(tool, &search_paths())
+}
+
+fn install_command(program: &Path, paths: &[PathBuf]) -> Command {
+    let mut command = Command::new(program);
+    if let Ok(path) = env::join_paths(paths) {
+        command.env("PATH", path);
+    }
+    command.current_dir(env::temp_dir());
+    command
+}
+
+fn fallback_url(tool: Tool) -> &'static str {
+    match tool {
+        Tool::Node | Tool::Npm => "https://nodejs.org/",
+        Tool::Pnpm => "https://pnpm.io/installation",
+        Tool::Yarn => "https://yarnpkg.com/getting-started/install",
+        Tool::Bun => "https://bun.sh/",
+        Tool::Rust | Tool::Cargo => "https://rustup.rs/",
+        Tool::Git => "https://git-scm.com/downloads",
+        Tool::Python => "https://www.python.org/downloads/",
+        Tool::Docker => "https://www.docker.com/get-started/",
+    }
+}
+
+pub fn install_plan_with(tool: Tool, paths: &[PathBuf]) -> InstallPlan {
+    if matches!(tool, Tool::Pnpm | Tool::Yarn)
+        && let Some(npm) = find(Tool::Npm, paths)
+    {
+        let pkg = if tool == Tool::Pnpm { "pnpm" } else { "yarn" };
+        let mut command = install_command(&npm, paths);
+        command.args(["install", "-g", pkg]);
+        return InstallPlan::Command {
+            command,
+            display: format!("npm install -g {pkg}"),
+        };
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        match tool {
+            Tool::Node | Tool::Npm => {
+                if let Some(brew) = find_names(&["brew"], paths) {
+                    let mut command = install_command(&brew, paths);
+                    command.args(["install", "node"]);
+                    return InstallPlan::Command {
+                        command,
+                        display: "brew install node".into(),
+                    };
+                }
+            }
+            Tool::Git => {
+                if let Some(brew) = find_names(&["brew"], paths) {
+                    let mut command = install_command(&brew, paths);
+                    command.args(["install", "git"]);
+                    return InstallPlan::Command {
+                        command,
+                        display: "brew install git".into(),
+                    };
+                }
+            }
+            Tool::Rust | Tool::Cargo => {
+                if let Some(sh) = find_names(&["sh"], paths)
+                    && find_names(&["curl"], paths).is_some()
+                {
+                    let script = "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y";
+                    let mut command = install_command(&sh, paths);
+                    command.args(["-c", script]);
+                    return InstallPlan::Command {
+                        command,
+                        display: script.into(),
+                    };
+                }
+            }
+            Tool::Bun => {
+                if let Some(bash) = find_names(&["bash"], paths)
+                    && find_names(&["curl"], paths).is_some()
+                {
+                    let script = "curl -fsSL https://bun.sh/install | bash";
+                    let mut command = install_command(&bash, paths);
+                    command.args(["-c", script]);
+                    return InstallPlan::Command {
+                        command,
+                        display: script.into(),
+                    };
+                }
+            }
+            _ => {}
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(winget) = find_names(&["winget"], paths) {
+            let package_id = match tool {
+                Tool::Node | Tool::Npm => Some("OpenJS.NodeJS.LTS"),
+                Tool::Git => Some("Git.Git"),
+                Tool::Rust | Tool::Cargo => Some("Rustlang.Rustup"),
+                Tool::Bun => Some("Oven-sh.Bun"),
+                _ => None,
+            };
+            if let Some(id) = package_id {
+                let mut command = install_command(&winget, paths);
+                command.args([
+                    "install",
+                    "--id",
+                    id,
+                    "-e",
+                    "--accept-source-agreements",
+                    "--accept-package-agreements",
+                ]);
+                return InstallPlan::Command {
+                    command,
+                    display: format!("winget install --id {id} -e"),
+                };
+            }
+        }
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        match tool {
+            Tool::Rust | Tool::Cargo => {
+                if let Some(sh) = find_names(&["sh"], paths)
+                    && find_names(&["curl"], paths).is_some()
+                {
+                    let script = "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y";
+                    let mut command = install_command(&sh, paths);
+                    command.args(["-c", script]);
+                    return InstallPlan::Command {
+                        command,
+                        display: script.into(),
+                    };
+                }
+            }
+            Tool::Bun => {
+                if let Some(bash) = find_names(&["bash"], paths)
+                    && find_names(&["curl"], paths).is_some()
+                {
+                    let script = "curl -fsSL https://bun.sh/install | bash";
+                    let mut command = install_command(&bash, paths);
+                    command.args(["-c", script]);
+                    return InstallPlan::Command {
+                        command,
+                        display: script.into(),
+                    };
+                }
+            }
+            _ => {}
+        }
+    }
+
+    InstallPlan::Url(fallback_url(tool))
+}
+
 pub fn project_command(tool: Tool) -> Option<Command> {
     let paths = search_paths();
     let executable = find(tool, &paths)?;
@@ -113,6 +275,7 @@ fn search_paths() -> Vec<PathBuf> {
             "Library/pnpm",
             "AppData/Local/pnpm",
             "AppData/Roaming/npm",
+            "AppData/Local/Microsoft/WindowsApps",
         ] {
             paths.push(home.join(suffix));
         }
@@ -154,8 +317,12 @@ fn node_version(path: &Path) -> Option<(u64, u64, u64)> {
 }
 
 fn find(tool: Tool, paths: &[PathBuf]) -> Option<PathBuf> {
+    find_names(tool.names(), paths)
+}
+
+fn find_names(names: &[&str], paths: &[PathBuf]) -> Option<PathBuf> {
     for dir in paths {
-        for name in tool.names() {
+        for name in names {
             #[cfg(windows)]
             let candidates = [
                 format!("{name}.exe"),
@@ -192,12 +359,14 @@ fn is_executable(path: &Path) -> bool {
 
 fn detect(tool: Tool, paths: &[PathBuf], timeout: Duration) -> Detection {
     let Some(path) = find(tool, paths) else {
+        let can_install = matches!(install_plan_with(tool, paths), InstallPlan::Command { .. });
         return Detection {
             tool,
             installed: false,
             path: None,
             version: None,
             error: None,
+            can_install,
         };
     };
     let version = version(&path, paths, timeout);
@@ -207,6 +376,7 @@ fn detect(tool: Tool, paths: &[PathBuf], timeout: Duration) -> Detection {
         path: Some(path),
         version: version.as_ref().ok().cloned(),
         error: version.err(),
+        can_install: false,
     }
 }
 
