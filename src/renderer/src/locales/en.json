@@ -262,5 +262,12 @@
       "notGitHubRemote": "The origin remote is not a GitHub repository.",
       "openInBrowser": "Open on GitHub"
     }
+  },
+  "quickOpen": {
+    "title": "Quick Open",
+    "placeholder": "Type a file name or path…",
+    "loading": "Loading workspace files…",
+    "empty": "No files in workspace.",
+    "noMatch": "No matching files."
   }
 }

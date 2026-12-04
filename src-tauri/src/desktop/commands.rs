@@ -42,6 +42,7 @@ pub enum Request {
     OpenRecent(PathBuf),
     OpenFile,
     List(PathBuf),
+    WorkspaceFiles,
     Read(PathBuf),
     Save(Save),
     SaveAs(SaveAs),
@@ -760,6 +761,7 @@ fn dispatch(window: &Webview, state: &State, session: &Session, request: Request
             json(files::open(&mut *lock(&session.files)?, &path)?)
         }
         Request::List(path) => json(files::list(&*lock(&session.files)?, &path)?),
+        Request::WorkspaceFiles => json(files::list_workspace_files(&*lock(&session.files)?)?),
         Request::Read(path) => json(files::read(&*lock(&session.files)?, &path)?),
         Request::Save(input) => {
             let _mutation = lock(&state.mutations)?;

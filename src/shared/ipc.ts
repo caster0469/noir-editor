@@ -55,6 +55,7 @@ export const schemas = {
   openRecent: path,
   openFile: z.undefined(),
   list: path,
+  workspaceFiles: z.undefined(),
   read: path,
   save: z.strictObject({ path, content: textSchema, revision }),
   saveAs: z.strictObject({
@@ -160,6 +161,7 @@ export type Command =
   | 'redo'
   | 'toggleSidebar'
   | 'preferences'
+  | 'quickOpen'
 
 export type TerminalShell = z.infer<typeof terminalShell>
 export type TerminalSession = { id: number; shell: TerminalShell }
@@ -183,6 +185,7 @@ export interface Responses {
   openRecent: Project
   openFile: Document | null
   list: Entry[]
+  workspaceFiles: string[]
   read: Document
   save: Document
   saveAs: Document | null
