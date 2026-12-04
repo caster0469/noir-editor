@@ -5,6 +5,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "subscribe",
             "project_process",
             "detect_environment",
+            "install_tool",
             "open_local_url",
             "live_preview",
             "github_auth",

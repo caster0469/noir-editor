@@ -1,5 +1,6 @@
 import {
   Copy,
+  Download,
   ExternalLink,
   Eye,
   EyeOff,
@@ -28,6 +29,7 @@ import { LocalUrls } from '../features/localUrls'
 import { locale } from '../locales'
 import {
   detectEnvironment,
+  installTool,
   livePreview,
   noir,
   openLocalUrl,
@@ -344,6 +346,32 @@ export default function RunManager({
     }
   }
 
+  function startJob(nextStatus: ProjectProcessStatus) {
+    setExternalPreview(false)
+    setUrls([])
+    setSelectedUrl('')
+    setUrlError(undefined)
+    setLog([])
+    setTruncated(false)
+    setOutputError(undefined)
+    setJob({ status: nextStatus, updated: performance.now() })
+    showOutput()
+  }
+
+  async function handleInstallTool(tool: RequiredTool) {
+    if (pending) return
+    setPending(true)
+    setActionError(undefined)
+    try {
+      const response = await unwrap(installTool(tool))
+      if (response.type === 'started') startJob(response.value)
+    } catch (error) {
+      setActionError(clientError(error))
+    } finally {
+      setPending(false)
+    }
+  }
+
   async function control(request: ProjectProcessRequest) {
     if (pending) return
     setPending(true)
@@ -352,15 +380,7 @@ export default function RunManager({
       const response = await unwrap(projectProcess(request))
       if (response.type !== 'status') throw new Error('Invalid status response')
       if (request.operation !== 'stop') {
-        setExternalPreview(false)
-        setUrls([])
-        setSelectedUrl('')
-        setUrlError(undefined)
-        setLog([])
-        setTruncated(false)
-        setOutputError(undefined)
-        setJob({ status: response.value, updated: performance.now() })
-        showOutput()
+        startJob(response.value)
       } else {
         // The output reader receives the final status and drains the remaining chunks.
         setJob({ status: response.value, updated: performance.now() })
@@ -415,21 +435,58 @@ export default function RunManager({
               {inspection.tools.length ? (
                 <ul>
                   {inspection.tools.map(({ tool, result, error }) => (
-                    <li key={tool} title={result?.path ?? undefined}>
-                      <strong>{tool}</strong>{' '}
-                      {error
-                        ? t(`error.${error}`)
-                        : !result?.installed
-                          ? t('runner.missing')
-                          : result.error
-                            ? t(`runner.detectionErrors.${result.error}`)
-                            : (result.version ?? t('runner.installed'))}
+                    <li
+                      key={tool}
+                      title={result?.path ?? undefined}
+                      className="run-tool-item"
+                    >
+                      <span className="run-tool-info">
+                        <strong>{tool}</strong>{' '}
+                        {error
+                          ? t(`error.${error}`)
+                          : !result?.installed
+                            ? t('runner.missing')
+                            : result.error
+                              ? t(`runner.detectionErrors.${result.error}`)
+                              : (result.version ?? t('runner.installed'))}
+                      </span>
+                      {!error && result && !result.installed && (
+                        <button
+                          type="button"
+                          className="run-tool-install"
+                          disabled={pending || running}
+                          onClick={() => void handleInstallTool(tool)}
+                        >
+                          {result.canInstall
+                            ? t('runner.installTool')
+                            : t('runner.getTool')}
+                        </button>
+                      )}
                     </li>
                   ))}
                 </ul>
               ) : (
                 <p>{t('runner.noTools')}</p>
               )}
+              {!inspection.project.dependenciesInstalled &&
+                inspection.project.packageManager && (
+                  <div className="run-deps-notice">
+                    <p>{t('runner.dependenciesMissing')}</p>
+                    <button
+                      type="button"
+                      className="run-control-primary"
+                      disabled={disabled}
+                      onClick={() => void control({ operation: 'install' })}
+                    >
+                      <Download aria-hidden="true" />
+                      <span>
+                        {t('runner.installDependencies', {
+                          command: `${inspection.project.packageManager} install`
+                        })}
+                      </span>
+                    </button>
+                  </div>
+                )}
               <label className="run-command">
                 {t('runner.command')}
                 <select
@@ -475,7 +532,12 @@ export default function RunManager({
               </button>
               <button
                 type="button"
-                disabled={pending || !status || status.state === 'stopping'}
+                disabled={
+                  pending ||
+                  !status ||
+                  status.state === 'stopping' ||
+                  status.action === 'install'
+                }
                 onClick={() => {
                   if (status)
                     void control({ operation: 'restart', id: status.id })

@@ -72,6 +72,54 @@ pub async fn detect_environment(
     .map_err(|_| Error::Io)
 }
 
+#[derive(Serialize)]
+#[serde(tag = "type", content = "value", rename_all = "camelCase")]
+pub enum InstallToolResponse {
+    Started(runner::Status),
+    OpenedUrl { url: String },
+}
+
+#[tauri::command]
+pub async fn install_tool(
+    window: Webview,
+    tool: crate::environment::Tool,
+) -> Result<InstallToolResponse> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = windows::verified_session(&window)?;
+        let _dialog = session.dialog.try_lock().map_err(|_| Error::Conflict)?;
+        let locale = locale(&window.state::<State>())?;
+        match crate::environment::install_plan(tool) {
+            crate::environment::InstallPlan::Command { command, display } => {
+                let question = menu::text(
+                    locale,
+                    "Install this development tool?",
+                    "この開発ツールをインストールしますか？",
+                );
+                if !matches!(
+                    message(&window, question, &display, Buttons::YesNo),
+                    Answer::Yes
+                ) {
+                    return Err(Error::Access);
+                }
+                session.live()?;
+                let status = session
+                    .runner
+                    .launch_command(CommandKind::Install, command)?;
+                Ok(InstallToolResponse::Started(status))
+            }
+            crate::environment::InstallPlan::Url(url) => {
+                let parsed = tauri::Url::parse(url).map_err(|_| Error::Invalid)?;
+                open_in_browser(&parsed)?;
+                Ok(InstallToolResponse::OpenedUrl {
+                    url: url.to_string(),
+                })
+            }
+        }
+    })
+    .await
+    .map_err(|_| Error::Io)?
+}
+
 #[tauri::command]
 pub async fn live_preview(window: Webview, request: preview::Request) -> Result<Option<u64>> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -474,7 +522,11 @@ fn process_control(
         Status { id } => return Ok(session.runner.process(id)?.status()),
         Restart { id } => {
             let process = session.runner.process(id)?;
-            (process.action, Some(id), Some(process.script.clone()))
+            (
+                process.action,
+                Some(id),
+                (process.action != CommandKind::Install).then(|| process.script.clone()),
+            )
         }
         Run { script } => (
             CommandKind::Run,
@@ -483,6 +535,7 @@ fn process_control(
         ),
         Build {} => (CommandKind::Build, None, None),
         Test {} => (CommandKind::Test, None, None),
+        Install {} => (CommandKind::Install, None, None),
         Output { .. } => return Err(Error::Invalid),
     };
     let _dialog = session.dialog.try_lock().map_err(|_| Error::Conflict)?;
@@ -506,7 +559,7 @@ fn process_control(
             );
             // Debug formatting escapes line breaks and other control characters in paths.
             let program = format!("{:?}", plan.program()).to_ascii_lowercase();
-            let detail = format!("{program} run {}\n{:?}", plan.script(), plan.root());
+            let detail = format!("{program} {}\n{:?}", plan.args_display(), plan.root());
             matches!(
                 message(window, question, &detail, Buttons::YesNo),
                 Answer::Yes

@@ -41,6 +41,7 @@ pub enum CommandKind {
     Run,
     Build,
     Test,
+    Install,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -67,6 +68,15 @@ impl Detection {
         kind: CommandKind,
         script: Option<&str>,
     ) -> Option<(Command, [u8; 32])> {
+        if kind == CommandKind::Install {
+            let program = self.package_manager?;
+            let command = Command {
+                kind: CommandKind::Install,
+                program,
+                args: vec!["install".into()],
+            };
+            return Some((command, self.manifest_digest?));
+        }
         let command = self
             .commands
             .into_iter()
@@ -82,6 +92,7 @@ pub struct Detection {
     package_manager: Option<PackageManager>,
     commands: Vec<Command>,
     required_tools: Vec<Tool>,
+    dependencies_installed: bool,
     #[serde(skip)]
     manifest_digest: Option<[u8; 32]>,
 }
@@ -259,12 +270,20 @@ pub fn detect(scope: &Scope, root: &Path) -> Result<Detection> {
     if frameworks.contains(&Framework::Tauri) {
         required_tools.extend([Tool::Rust, Tool::Cargo]);
     }
+    let dependencies_installed = if names.contains("package.json") {
+        entries
+            .iter()
+            .any(|e| e.name == "node_modules" && e.kind == Kind::Directory)
+    } else {
+        true
+    };
     Ok(Detection {
         manifest_digest,
         required_tools,
         frameworks,
         package_manager,
         commands,
+        dependencies_installed,
     })
 }
 

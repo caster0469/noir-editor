@@ -36,6 +36,7 @@ pub enum Request {
     Run { script: Option<RunScript> },
     Build {},
     Test {},
+    Install {},
     Stop { id: u64 },
     Restart { id: u64 },
     Status { id: u64 },
@@ -144,7 +145,11 @@ impl Plan {
     }
 
     pub fn script(&self) -> &str {
-        &self.command.args[1]
+        self.command.args.get(1).map_or("", String::as_str)
+    }
+
+    pub fn args_display(&self) -> String {
+        self.command.args.join(" ")
     }
 
     fn command(&self) -> Result<Command> {
@@ -184,6 +189,31 @@ impl Runner {
         self.start(plan, restart, Plan::command)
     }
 
+    pub fn launch_command(&self, action: CommandKind, command: Command) -> Result<Status> {
+        let mut registry = self.0.lock().map_err(|_| Error::Io)?;
+        if registry.closed {
+            return Err(Error::Access);
+        }
+        let replace = if registry.entries.len() == PROCESS_LIMIT {
+            Some(
+                registry
+                    .entries
+                    .iter()
+                    .find_map(|(&id, process)| process.snapshot().finished.is_some().then_some(id))
+                    .ok_or(Error::TooLarge)?,
+            )
+        } else {
+            None
+        };
+        let process = Process::spawn_command(PathBuf::new(), action, String::new(), command)?;
+        if let Some(id) = replace {
+            registry.entries.remove(&id);
+        }
+        let status = process.status();
+        registry.entries.insert(process.id, process);
+        Ok(status)
+    }
+
     fn start(
         &self,
         plan: Plan,
@@ -195,7 +225,8 @@ impl Runner {
             return Err(Error::Access);
         }
         let scope = Scope::with_root(Some(plan.root.clone()));
-        if Plan::detect_script(&scope, plan.action, Some(plan.script()))? != plan {
+        let script_filter = (plan.action != CommandKind::Install).then(|| plan.script());
+        if Plan::detect_script(&scope, plan.action, script_filter)? != plan {
             return Err(Error::Conflict);
         }
         let command = command(&plan)?;
@@ -207,7 +238,7 @@ impl Runner {
                 return Err(Error::Io);
             }
             // Stopping the old tree can take time, so validate again before spawning.
-            if Plan::detect_script(&scope, plan.action, Some(plan.script()))? != plan {
+            if Plan::detect_script(&scope, plan.action, script_filter)? != plan {
                 return Err(Error::Conflict);
             }
             Some(id)
@@ -303,15 +334,25 @@ impl Snapshot {
 }
 
 impl Process {
-    fn spawn(plan: Plan, mut command: Command) -> Result<Arc<Self>> {
+    fn spawn(plan: Plan, command: Command) -> Result<Arc<Self>> {
+        let script = plan.script().to_owned();
+        Self::spawn_command(plan.root, plan.action, script, command)
+    }
+
+    fn spawn_command(
+        root: PathBuf,
+        action: CommandKind,
+        script: String,
+        mut command: Command,
+    ) -> Result<Arc<Self>> {
         let mut tree = Tree::spawn(&mut command)?;
         let mut pipes = tree.pipes()?;
         let process = Arc::new(Self {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             pid: tree.pid(),
-            script: plan.script().to_owned(),
-            root: plan.root,
-            action: plan.action,
+            script,
+            root,
+            action,
             started: Instant::now(),
             stop: AtomicBool::new(false),
             snapshot: Mutex::default(),

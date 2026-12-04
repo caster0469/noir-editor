@@ -114,11 +114,13 @@ export type EnvironmentDetection = {
   path: string | null
   version: string | null
   error: 'timeout' | 'execution' | 'invalidOutput' | null
+  canInstall: boolean
 }
 export type ProjectDetection = {
   frameworks: ProjectFramework[]
   packageManager: PackageManager | null
   requiredTools: RequiredTool[]
+  dependenciesInstalled: boolean
   commands: {
     kind: 'run' | 'build' | 'test'
     program: PackageManager
@@ -225,6 +227,7 @@ export const projectProcessRequestSchema = z.discriminatedUnion('operation', [
   }),
   z.strictObject({ operation: z.literal('build') }),
   z.strictObject({ operation: z.literal('test') }),
+  z.strictObject({ operation: z.literal('install') }),
   z.strictObject({ operation: z.literal('stop'), id: processId }),
   z.strictObject({ operation: z.literal('restart'), id: processId }),
   z.strictObject({ operation: z.literal('status'), id: processId }),
@@ -245,7 +248,7 @@ export type ProjectProcessRequest = z.infer<typeof projectProcessRequestSchema>
 export type ProjectProcessStatus = {
   id: number
   pid: number
-  action: 'run' | 'build' | 'test'
+  action: 'run' | 'build' | 'test' | 'install'
   state: 'running' | 'stopping' | 'exited' | 'stopped' | 'failed'
   exitCode: number | null
   elapsedMs: number
@@ -262,6 +265,10 @@ export type ProjectProcessResponse =
         hasMore: boolean
       }
     }
+
+export type InstallToolResponse =
+  | { type: 'started'; value: ProjectProcessStatus }
+  | { type: 'openedUrl'; value: { url: string } }
 
 export type GitHubUser = {
   login: string
