@@ -7,6 +7,7 @@ import {
   Folders,
   GitBranch,
   Play,
+  Search,
   Settings2,
   Terminal,
   X
@@ -21,6 +22,7 @@ import { Settings } from '../components/Settings'
 import { SourceControl } from '../components/SourceControl'
 import { StatusBar } from '../components/StatusBar'
 import { Welcome } from '../components/Welcome'
+import { WorkspaceSearch } from '../components/WorkspaceSearch'
 import { execute, run } from '../features/actions'
 import { locale } from '../locales'
 import { githubAuthStatus } from '../services/platform'
@@ -42,9 +44,8 @@ export function App() {
   const [runView, setRunView] = useState<'unopened' | 'visible' | 'hidden'>(
     'unopened'
   )
-  const [sidebarView, setSidebarView] = useState<'explorer' | 'sourceControl'>(
-    'explorer'
-  )
+  const sidebarView = useSession((state) => state.sidebarView)
+  const searchFocusTick = useSession((state) => state.searchFocusTick)
   const [outputHost, setOutputHost] = useState<HTMLDivElement | null>(null)
   const runVisible = runView === 'visible'
   const showOutput = () =>
@@ -59,6 +60,10 @@ export function App() {
   const [showCloneRepo, setShowCloneRepo] = useState(false)
   const [githubUser, setGithubUser] = useState<GitHubUser | null>(null)
   const t = locale.t.bind(locale)
+
+  useEffect(() => {
+    if (searchFocusTick > 0) setRunView((prev) => (prev === 'visible' ? 'hidden' : prev))
+  }, [searchFocusTick])
 
   useEffect(() => {
     if (!ready) return
@@ -76,19 +81,22 @@ export function App() {
   }, [ready])
 
   const explorerActive = sidebar && !runVisible && sidebarView === 'explorer'
+  const searchActive = sidebar && !runVisible && sidebarView === 'search'
   const sourceControlActive =
     sidebar && !runVisible && sidebarView === 'sourceControl'
 
-  function selectSidebar(view: 'explorer' | 'sourceControl') {
+  function selectSidebar(view: 'explorer' | 'search' | 'sourceControl') {
+    const focusSearch =
+      view === 'search'
+        ? { searchFocusTick: searchFocusTick + 1 }
+        : {}
     if (runVisible) {
       setRunView('hidden')
-      setSidebarView(view)
-      setSession({ sidebar: true })
+      setSession({ sidebar: true, sidebarView: view, ...focusSearch })
     } else if (!sidebar) {
-      setSidebarView(view)
-      setSession({ sidebar: true })
+      setSession({ sidebar: true, sidebarView: view, ...focusSearch })
     } else if (sidebarView !== view) {
-      setSidebarView(view)
+      setSession({ sidebarView: view, ...focusSearch })
     } else {
       void run(() => execute('toggleSidebar'))
     }
@@ -107,6 +115,14 @@ export function App() {
             onClick={() => selectSidebar('explorer')}
           >
             <Folders />
+          </IconButton>
+          <IconButton
+            label={t(searchActive ? 'search.hide' : 'search.show')}
+            aria-pressed={searchActive}
+            disabled={!ready}
+            onClick={() => selectSidebar('search')}
+          >
+            <Search />
           </IconButton>
           <IconButton
             label={t(sourceControlActive ? 'git.hide' : 'git.show')}
@@ -164,6 +180,8 @@ export function App() {
           !runVisible &&
           (sidebarView === 'explorer' ? (
             <Explorer />
+          ) : sidebarView === 'search' ? (
+            <WorkspaceSearch />
           ) : (
             <SourceControl onCloneRepo={() => setShowCloneRepo(true)} />
           ))}

@@ -524,3 +524,211 @@ pub fn list_workspace_files(scope: &Scope) -> Result<Vec<String>> {
     Ok(files)
 }
 
+const MAX_SEARCH_HITS: usize = 500;
+const MAX_SEARCH_FILE_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_PREVIEW_CHARS: usize = 200;
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchHit {
+    pub path: PathBuf,
+    pub line: usize,
+    pub column: usize,
+    pub preview: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResult {
+    pub hits: Vec<SearchHit>,
+    pub truncated: bool,
+}
+
+fn is_binary_byte(byte: u8) -> bool {
+    matches!(byte, 0..=8 | 11..=12 | 14..=31 | 127)
+}
+
+fn decode_searchable_text(bytes: &[u8]) -> Option<&str> {
+    let body = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+    if body.iter().copied().any(is_binary_byte) {
+        return None;
+    }
+    std::str::from_utf8(body).ok()
+}
+
+fn format_preview(line: &str) -> String {
+    let trimmed = line.trim();
+    let mut chars = trimmed.chars();
+    let preview: String = chars.by_ref().take(MAX_PREVIEW_CHARS).collect();
+    if chars.next().is_some() {
+        format!("{preview}…")
+    } else {
+        preview
+    }
+}
+
+pub fn search_workspace(
+    scope: &Scope,
+    query: &str,
+    case_sensitive: bool,
+) -> Result<SearchResult> {
+    let Some(root) = scope.root.as_deref() else {
+        return Ok(SearchResult {
+            hits: Vec::new(),
+            truncated: false,
+        });
+    };
+    if query.is_empty() {
+        return Ok(SearchResult {
+            hits: Vec::new(),
+            truncated: false,
+        });
+    }
+    scope.verify(root, true, false)?;
+
+    let needle_lower = if case_sensitive {
+        String::new()
+    } else {
+        query.to_lowercase()
+    };
+
+    let mut hits = Vec::new();
+    let mut truncated = false;
+    let mut queue = std::collections::VecDeque::from([root.to_path_buf()]);
+
+    'walk: while let Some(dir) = queue.pop_front() {
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(error)
+                if dir != root
+                    && matches!(
+                        error.kind(),
+                        std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+                    ) =>
+            {
+                continue;
+            }
+            Err(error) => return Err(error.into()),
+        };
+
+        let mut children = Vec::new();
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(_) => continue,
+            };
+            let Some(name) = entry
+                .file_name()
+                .into_string()
+                .ok()
+                .filter(|name| !temporary(name))
+            else {
+                continue;
+            };
+            children.push((name, entry.path()));
+        }
+        children.sort_by(|a, b| a.0.cmp(&b.0));
+
+        for (name, target) in children {
+            let metadata = match fs::symlink_metadata(&target) {
+                Ok(metadata) => metadata,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+                    ) =>
+                {
+                    continue;
+                }
+                Err(error) => return Err(error.into()),
+            };
+            if is_link(&metadata) {
+                continue;
+            }
+            if metadata.is_dir() {
+                if !ignored_workspace_dir(&name) {
+                    queue.push_back(target);
+                }
+                continue;
+            }
+            if !metadata.is_file() || metadata.len() > MAX_SEARCH_FILE_BYTES {
+                continue;
+            }
+
+            let mut file = match options(false).open(&target) {
+                Ok(file) => file,
+                Err(_) => continue,
+            };
+            let opened_meta = match file.metadata() {
+                Ok(meta) => meta,
+                Err(_) => continue,
+            };
+            if !opened_meta.is_file()
+                || is_link(&opened_meta)
+                || opened_meta.len() > MAX_SEARCH_FILE_BYTES
+            {
+                continue;
+            }
+
+            let mut bytes = Vec::with_capacity(opened_meta.len() as usize);
+            if (&mut file)
+                .take(MAX_SEARCH_FILE_BYTES + 1)
+                .read_to_end(&mut bytes)
+                .is_err()
+                || bytes.len() as u64 > MAX_SEARCH_FILE_BYTES
+            {
+                continue;
+            }
+
+            let Some(text) = decode_searchable_text(&bytes) else {
+                continue;
+            };
+
+            for (idx, raw_line) in text.split('\n').enumerate() {
+                let line_str = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+                let line_number = idx + 1;
+
+                if case_sensitive {
+                    let mut search_from = 0;
+                    while let Some(pos) = line_str[search_from..].find(query) {
+                        if hits.len() >= MAX_SEARCH_HITS {
+                            truncated = true;
+                            break 'walk;
+                        }
+                        let byte_col = search_from + pos;
+                        let column = line_str[..byte_col].encode_utf16().count() + 1;
+                        hits.push(SearchHit {
+                            path: target.clone(),
+                            line: line_number,
+                            column,
+                            preview: format_preview(line_str),
+                        });
+                        search_from = byte_col + query.len().max(1);
+                    }
+                } else {
+                    let line_lower = line_str.to_lowercase();
+                    let mut search_from = 0;
+                    while let Some(pos) = line_lower[search_from..].find(&needle_lower) {
+                        if hits.len() >= MAX_SEARCH_HITS {
+                            truncated = true;
+                            break 'walk;
+                        }
+                        let byte_col = search_from + pos;
+                        let column = line_lower[..byte_col].encode_utf16().count() + 1;
+                        hits.push(SearchHit {
+                            path: target.clone(),
+                            line: line_number,
+                            column,
+                            preview: format_preview(line_str),
+                        });
+                        search_from = byte_col + needle_lower.len().max(1);
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(SearchResult { hits, truncated })
+}
+
+

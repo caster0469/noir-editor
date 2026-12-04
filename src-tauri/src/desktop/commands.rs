@@ -43,6 +43,7 @@ pub enum Request {
     OpenFile,
     List(PathBuf),
     WorkspaceFiles,
+    SearchWorkspace(SearchWorkspace),
     Read(PathBuf),
     Save(Save),
     SaveAs(SaveAs),
@@ -614,6 +615,13 @@ pub struct Close {
     close: bool,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SearchWorkspace {
+    query: String,
+    case_sensitive: bool,
+}
+
 #[derive(Serialize)]
 #[serde(untagged)]
 pub enum Response {
@@ -762,6 +770,11 @@ fn dispatch(window: &Webview, state: &State, session: &Session, request: Request
         }
         Request::List(path) => json(files::list(&*lock(&session.files)?, &path)?),
         Request::WorkspaceFiles => json(files::list_workspace_files(&*lock(&session.files)?)?),
+        Request::SearchWorkspace(input) => json(files::search_workspace(
+            &*lock(&session.files)?,
+            &input.query,
+            input.case_sensitive,
+        )?),
         Request::Read(path) => json(files::read(&*lock(&session.files)?, &path)?),
         Request::Save(input) => {
             let _mutation = lock(&state.mutations)?;

@@ -37,6 +37,7 @@ const common: Record<string, Command> = {
   w: 'closeTab',
   'shift+n': 'newWindow',
   f: 'find',
+  'shift+f': 'searchWorkspace',
   b: 'toggleSidebar',
   p: 'quickOpen',
   ',': 'preferences'

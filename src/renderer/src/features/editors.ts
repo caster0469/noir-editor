@@ -20,6 +20,7 @@ import { loadLanguage } from './languages'
 const states = new Map<number, EditorState>()
 let view: EditorView | undefined
 let displayed: number | null = null
+let pendingReveal: { id: number; line: number; column: number } | undefined
 
 function updateCursor(state: EditorState) {
   const position = state.selection.main.head
@@ -67,6 +68,7 @@ export function addState(id: number, file: Document) {
 export function activate(id: number | null, focus = true) {
   const prior = displayed
   displayed = id
+  if (pendingReveal && pendingReveal.id !== id) pendingReveal = undefined
   setSession({ active: id, showSettings: false })
   const state = id === null ? undefined : states.get(id)
   if (!state) return
@@ -75,11 +77,44 @@ export function activate(id: number | null, focus = true) {
   updateCursor(state)
 }
 
+export function revealLocation(id: number, line: number, column: number) {
+  const state = states.get(id)
+  if (!state) return
+  const clampedLine = Math.max(1, Math.min(line, state.doc.lines))
+  const lineInfo = state.doc.line(clampedLine)
+  const offset = Math.max(
+    lineInfo.from,
+    Math.min(lineInfo.from + Math.max(0, column - 1), lineInfo.to)
+  )
+  if (view && displayed === id) {
+    pendingReveal = undefined
+    view.dispatch({
+      selection: EditorSelection.cursor(offset),
+      effects: EditorView.scrollIntoView(offset, { y: 'center' })
+    })
+    view.focus()
+    updateCursor(view.state)
+  } else {
+    const next = state.update({
+      selection: EditorSelection.cursor(offset)
+    }).state
+    states.set(id, next)
+    pendingReveal = { id, line, column }
+    if (displayed === id) updateCursor(next)
+  }
+}
+
 export function mountEditor(parent: HTMLElement, label: string) {
   const state = displayed === null ? undefined : states.get(displayed)
   view = new EditorView({ parent, state: state ?? EditorState.create() })
   view.contentDOM.setAttribute('aria-label', label)
-  if (displayed !== null) view.focus()
+  if (pendingReveal && pendingReveal.id === displayed) {
+    const target = pendingReveal
+    pendingReveal = undefined
+    revealLocation(target.id, target.line, target.column)
+  } else if (displayed !== null) {
+    view.focus()
+  }
   return () => {
     view?.destroy()
     view = undefined

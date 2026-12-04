@@ -269,5 +269,18 @@
     "loading": "Loading workspace files…",
     "empty": "No files in workspace.",
     "noMatch": "No matching files."
+  },
+  "search": {
+    "title": "Search",
+    "show": "Show Search",
+    "hide": "Hide Search",
+    "openProject": "Open a folder to search across files.",
+    "placeholder": "Search in workspace…",
+    "caseSensitive": "Match Case",
+    "searching": "Searching…",
+    "summary": "{{hits}} results in {{files}} files",
+    "truncated": "Showing first 500",
+    "noResults": "No results found.",
+    "error": "Could not search workspace."
   }
 }
