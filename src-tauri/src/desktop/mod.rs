@@ -30,6 +30,8 @@ pub fn run() -> tauri::Result<()> {
             commands::detect_environment,
             commands::github_auth,
             commands::github_pr,
+            commands::github_repos,
+            commands::github_clone,
             commands::git
         ])
         .setup(|app| {

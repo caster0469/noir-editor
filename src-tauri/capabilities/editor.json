@@ -3,5 +3,5 @@
   "identifier": "editor",
   "description": "Local Noir editor webviews can invoke editor commands and receive app events.",
   "webviews": ["editor-*"],
-  "permissions": ["allow-noir", "allow-subscribe", "allow-project-process", "allow-detect-environment", "allow-open-local-url", "allow-live-preview", "allow-github-auth", "allow-github-pr", "allow-git"]
+  "permissions": ["allow-noir", "allow-subscribe", "allow-project-process", "allow-detect-environment", "allow-open-local-url", "allow-live-preview", "allow-github-auth", "allow-github-pr", "allow-github-repos", "allow-github-clone", "allow-git"]
 }

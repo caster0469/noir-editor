@@ -1094,6 +1094,142 @@ svg {
   color: var(--text);
 }
 
+.github-clone-dialog {
+  width: min(460px, 92vw);
+}
+
+.github-dialog-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.github-clone-body {
+  display: grid;
+  gap: 10px;
+}
+
+.github-clone-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--control);
+  border-radius: 3px;
+  background: var(--background);
+  color: var(--secondary);
+}
+
+.github-clone-search:focus-within {
+  border-color: var(--secondary);
+}
+
+.github-clone-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  outline: none;
+}
+
+.github-clone-search input::placeholder {
+  color: var(--secondary);
+}
+
+.github-repo-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 300px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--background);
+}
+
+.github-repo-list li + li {
+  border-top: 1px solid var(--border);
+}
+
+.github-repo-item {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+  background: transparent;
+  color: var(--text);
+}
+
+.github-repo-item:hover {
+  background: var(--hover);
+}
+
+.github-repo-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.github-repo-name {
+  font-weight: 560;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.github-repo-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--secondary);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.github-repo-desc {
+  color: var(--secondary);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.github-clone-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 12px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--background);
+  color: var(--text);
+}
+
+.github-clone-spinner {
+  flex-shrink: 0;
+  animation: github-spin 1s linear infinite;
+}
+
+@keyframes github-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sc-empty-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .sc-panel {
   min-height: 0;
 }

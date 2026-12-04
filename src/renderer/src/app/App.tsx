@@ -12,6 +12,7 @@ import {
   X
 } from 'lucide-react'
 import type { GitHubUser } from '../../../shared/ipc'
+import { CloneRepoModal } from '../components/CloneRepoModal'
 import { Explorer } from '../components/Explorer'
 import { GitHubModal } from '../components/GitHubModal'
 import { IconButton } from '../components/IconButton'
@@ -53,6 +54,7 @@ export function App() {
   const showSettings = useSession((state) => state.showSettings)
   const error = useSession((state) => state.error)
   const [showGitHub, setShowGitHub] = useState(false)
+  const [showCloneRepo, setShowCloneRepo] = useState(false)
   const [githubUser, setGithubUser] = useState<GitHubUser | null>(null)
   const t = locale.t.bind(locale)
 
@@ -158,7 +160,11 @@ export function App() {
         </nav>
         {sidebar &&
           !runVisible &&
-          (sidebarView === 'explorer' ? <Explorer /> : <SourceControl />)}
+          (sidebarView === 'explorer' ? (
+            <Explorer />
+          ) : (
+            <SourceControl onCloneRepo={() => setShowCloneRepo(true)} />
+          ))}
         {runView !== 'unopened' && (
           <Suspense fallback={null}>
             <RunManager
@@ -199,7 +205,10 @@ export function App() {
                 <p>{t('noTab')}</p>
               </div>
             ) : (
-              <Welcome recent={recent} />
+              <Welcome
+                recent={recent}
+                onCloneRepo={() => setShowCloneRepo(true)}
+              />
             )}
           </main>
           {(terminalVisible || outputVisible) && (
@@ -259,6 +268,13 @@ export function App() {
         user={githubUser}
         onUserChange={setGithubUser}
         onClose={() => setShowGitHub(false)}
+      />
+      <CloneRepoModal
+        open={showCloneRepo}
+        user={githubUser}
+        onUserChange={setGithubUser}
+        onOpenAuth={() => setShowGitHub(true)}
+        onClose={() => setShowCloneRepo(false)}
       />
     </div>
   )

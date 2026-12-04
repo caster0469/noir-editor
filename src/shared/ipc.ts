@@ -291,6 +291,7 @@ export type GitHubDevicePollResult =
 export type GitHubAuthError =
   | { code: 'missingClientId' }
   | { code: 'noPendingFlow' }
+  | { code: 'notAuthenticated' }
   | { code: 'invalidUrl' }
   | { code: 'keychain'; message: string }
   | { code: 'network'; message: string }
@@ -413,4 +414,26 @@ export type GitResponse =
 export type GitResult<T> =
   | { ok: true; value: T }
   | { ok: false; error: GitError }
+
+export type GitHubRepository = {
+  fullName: string
+  name: string
+  private: boolean
+  cloneUrl: string
+  description: string | null
+  updatedAt: string
+}
+
+export type GitHubCloneRequest =
+  | { operation: 'pickDestination' }
+  | {
+      operation: 'clone'
+      cloneUrl: string
+      name: string
+      parentDir: string
+    }
+
+export type GitHubCloneResponse =
+  | { type: 'destination'; value: string | null }
+  | { type: 'cloned'; value: Project }
 

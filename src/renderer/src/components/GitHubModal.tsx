@@ -30,6 +30,8 @@ function formatGitHubError(error: GitHubAuthError): string {
       return locale.t('github.errors.missingClientId')
     case 'noPendingFlow':
       return locale.t('github.errors.noPendingFlow')
+    case 'notAuthenticated':
+      return locale.t('github.errors.notAuthenticated')
     case 'invalidUrl':
       return locale.t('github.errors.invalidUrl')
     case 'keychain':

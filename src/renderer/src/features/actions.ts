@@ -172,6 +172,10 @@ export async function openRecent(path: string) {
   await setProject(await unwrap(noir.project(undefined)))
 }
 
+export async function syncProject() {
+  await setProject(await unwrap(noir.project(undefined)))
+}
+
 export async function setup() {
   await applySettings(await unwrap(noir.bootstrap(undefined)))
   await setProject(await unwrap(noir.project(undefined)))

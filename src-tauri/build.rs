@@ -9,6 +9,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "live_preview",
             "github_auth",
             "github_pr",
+            "github_repos",
+            "github_clone",
             "git",
         ]),
     ))?;
