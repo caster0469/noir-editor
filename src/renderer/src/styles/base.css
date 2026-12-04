@@ -1816,3 +1816,174 @@ svg {
   color: var(--secondary);
 }
 
+.search-controls {
+  padding: 0 10px 8px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.search-input-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.search-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--background);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.search-input::placeholder {
+  color: var(--secondary);
+}
+
+.search-case-toggle {
+  flex-shrink: 0;
+  height: 28px;
+  min-width: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--background);
+  color: var(--secondary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.search-case-toggle:hover,
+.search-case-toggle:focus-visible {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.search-case-toggle[aria-pressed='true'] {
+  background: var(--surface);
+  border-color: var(--text);
+  color: var(--text);
+}
+
+.search-status {
+  font-size: 11px;
+  color: var(--secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-results {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 0;
+}
+
+.search-empty {
+  padding: 12px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--secondary);
+}
+
+.search-group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.search-file-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+  padding: 0 10px 0 8px;
+  text-align: left;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.search-file-row:hover,
+.search-file-row:focus-visible {
+  background: var(--hover);
+}
+
+.search-file-name {
+  font-weight: 560;
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-file-dir {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--secondary);
+  font-size: 11px;
+}
+
+.search-file-count {
+  margin-left: auto;
+  flex-shrink: 0;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--secondary);
+  font-size: 10px;
+  line-height: 16px;
+}
+
+.search-hit {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  height: 24px;
+  padding: 0 10px 0 24px;
+  text-align: left;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.search-hit:hover,
+.search-hit:focus-visible {
+  background: var(--hover);
+}
+
+.search-hit-line {
+  flex-shrink: 0;
+  min-width: 24px;
+  text-align: right;
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  color: var(--secondary);
+}
+
+.search-hit-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+

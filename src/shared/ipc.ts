@@ -56,6 +56,10 @@ export const schemas = {
   openFile: z.undefined(),
   list: path,
   workspaceFiles: z.undefined(),
+  searchWorkspace: z.strictObject({
+    query: z.string().min(1).max(1000),
+    caseSensitive: z.boolean()
+  }),
   read: path,
   save: z.strictObject({ path, content: textSchema, revision }),
   saveAs: z.strictObject({
@@ -162,6 +166,18 @@ export type Command =
   | 'toggleSidebar'
   | 'preferences'
   | 'quickOpen'
+  | 'searchWorkspace'
+
+export type SearchHit = {
+  path: string
+  line: number
+  column: number
+  preview: string
+}
+export type SearchResult = {
+  hits: SearchHit[]
+  truncated: boolean
+}
 
 export type TerminalShell = z.infer<typeof terminalShell>
 export type TerminalSession = { id: number; shell: TerminalShell }
@@ -186,6 +202,7 @@ export interface Responses {
   openFile: Document | null
   list: Entry[]
   workspaceFiles: string[]
+  searchWorkspace: SearchResult
   read: Document
   save: Document
   saveAs: Document | null

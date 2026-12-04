@@ -165,6 +165,12 @@ export async function openPath(path: string) {
   }
 }
 
+export async function openPathAt(path: string, line: number, column: number) {
+  await openPath(path)
+  const active = session().active
+  if (active !== null) editor?.revealLocation(active, line, column)
+}
+
 async function pickFile() {
   const file = await unwrap(noir.openFile(undefined))
   if (file) {
@@ -453,6 +459,12 @@ export async function execute(command: Command) {
     case 'quickOpen':
       if (!session().project) return
       return setSession({ showQuickOpen: !session().showQuickOpen })
+    case 'searchWorkspace':
+      return setSession((state) => ({
+        sidebar: true,
+        sidebarView: 'search',
+        searchFocusTick: state.searchFocusTick + 1
+      }))
     case 'saveAll':
       await saveAll(tabs)
       return

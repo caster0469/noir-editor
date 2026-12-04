@@ -65,6 +65,7 @@ export const noir: NoirAPI = {
   openFile: call('openFile'),
   list: call('list'),
   workspaceFiles: call('workspaceFiles'),
+  searchWorkspace: call('searchWorkspace'),
   read: call('read'),
   save: call('save'),
   saveAs: call('saveAs'),

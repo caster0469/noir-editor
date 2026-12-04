@@ -16,6 +16,8 @@ interface Session {
   active: number | null
   cursor: { line: number; column: number }
   sidebar: boolean
+  sidebarView: 'explorer' | 'search' | 'sourceControl'
+  searchFocusTick: number
   terminalPanel: 'unopened' | 'visible' | 'hidden'
   outputVisible: boolean
   showSettings: boolean
@@ -33,6 +35,8 @@ export const useSession = create<Session>(() => ({
   active: null,
   cursor: { line: 1, column: 1 },
   sidebar: true,
+  sidebarView: 'explorer',
+  searchFocusTick: 0,
   terminalPanel: 'unopened',
   outputVisible: false,
   showSettings: false,
