@@ -80,7 +80,8 @@ const keydown = (event: KeyboardEvent) => {
   const command = platform[key] ?? common[key]
   if (!command) return
   event.preventDefault()
-  if (!event.repeat) void run(() => execute(command))
+  if (event.repeat) return
+  void run(() => execute(command))
 }
 document.addEventListener('keydown', keydown, true)
 window.addEventListener(
