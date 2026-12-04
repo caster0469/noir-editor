@@ -59,6 +59,48 @@ fn fixture_child() {
             stdout().write_all(&bytes).unwrap();
             stdout().flush().unwrap();
         }
+        "dump-env" => {
+            for (key, value) in env::vars_os() {
+                println!("{}={}", key.to_string_lossy(), value.to_string_lossy());
+            }
+            stdout().flush().unwrap();
+        }
+        "check-env" => {
+            let runner = Runner::default();
+            let status = runner
+                .launch_command(CommandKind::Run, fixture(Path::new("."), "dump-env"))
+                .unwrap();
+            let process = runner.process(status.id).unwrap();
+            assert_eq!(completed(&process).state, State::Exited);
+            let output = tauri::async_runtime::block_on(process.output(0)).unwrap();
+            let stdout: Vec<_> = output
+                .chunks
+                .into_iter()
+                .filter(|chunk| chunk.stream == Stream::Stdout)
+                .flat_map(|chunk| chunk.bytes)
+                .collect();
+            let dumped = String::from_utf8_lossy(&stdout);
+            for removed in [
+                "npm_config_registry=",
+                "NPM_LIFECYCLE_EVENT=",
+                "npm_package_name=",
+                "npm_execpath=",
+                "NPM_COMMAND=",
+                "npm_node_execpath=",
+                "PNPM_SCRIPT_SRC_DIR=",
+                "Init_Cwd=",
+            ] {
+                assert!(
+                    !dumped.lines().any(|line| line.starts_with(removed)),
+                    "unexpected leaked env var {removed} in:\n{dumped}"
+                );
+            }
+            assert!(dumped.lines().any(|line| line == "NOIR_KEEP_ENV=kept"));
+            assert!(dumped.lines().any(|line| {
+                line.split_once('=')
+                    .is_some_and(|(key, _)| key.eq_ignore_ascii_case("PATH"))
+            }));
+        }
         _ => panic!("unknown process fixture"),
     }
 }
@@ -379,4 +421,63 @@ fn local_urls_are_restricted_to_http_loopback_without_credentials() {
     ] {
         assert!(local_url(url).is_err(), "{url}");
     }
+}
+
+#[test]
+fn matches_npm_and_pnpm_env_keys_case_insensitively() {
+    for key in [
+        "npm_config_registry",
+        "NPM_CONFIG_USER_AGENT",
+        "npm_lifecycle_event",
+        "Npm_Lifecycle_Script",
+        "npm_package_name",
+        "NPM_PACKAGE_VERSION",
+        "npm_execpath",
+        "NPM_EXECPATH",
+        "npm_command",
+        "Npm_Command",
+        "npm_node_execpath",
+        "NPM_NODE_EXECPATH",
+        "pnpm_script_src_dir",
+        "PNPM_SCRIPT_SRC_DIR",
+        "init_cwd",
+        "Init_Cwd",
+    ] {
+        assert!(is_npm_env_key(std::ffi::OsStr::new(key)), "{key}");
+    }
+    for key in [
+        "PATH",
+        "HOME",
+        "NOIR_PROCESS_TEST_FIXTURE",
+        "npm_other",
+        "pnpm_home",
+        "init_cwd_extra",
+        "prefix_init_cwd",
+    ] {
+        assert!(!is_npm_env_key(std::ffi::OsStr::new(key)), "{key}");
+    }
+}
+
+#[test]
+fn cleans_inherited_npm_and_pnpm_env_vars() {
+    let (_directory, scope) = workspace();
+    let root = scope.root.as_ref().unwrap();
+    let output = fixture(root, "check-env")
+        .env("npm_config_registry", "https://registry.example")
+        .env("NPM_LIFECYCLE_EVENT", "dev")
+        .env("npm_package_name", "noir-parent")
+        .env("npm_execpath", "/tmp/npm")
+        .env("NPM_COMMAND", "run")
+        .env("npm_node_execpath", "/tmp/node")
+        .env("PNPM_SCRIPT_SRC_DIR", "/tmp/noir")
+        .env("Init_Cwd", "/tmp/noir")
+        .env("NOIR_KEEP_ENV", "kept")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
