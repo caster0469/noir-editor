@@ -333,6 +333,29 @@ impl Snapshot {
     }
 }
 
+fn is_npm_env_key(key: &std::ffi::OsStr) -> bool {
+    let lower = key.to_string_lossy().to_ascii_lowercase();
+    lower.starts_with("npm_config_")
+        || lower.starts_with("npm_lifecycle_")
+        || lower.starts_with("npm_package_")
+        || matches!(
+            lower.as_str(),
+            "npm_execpath"
+                | "npm_command"
+                | "npm_node_execpath"
+                | "pnpm_script_src_dir"
+                | "init_cwd"
+        )
+}
+
+fn clean_npm_env(command: &mut Command) {
+    for (key, _) in std::env::vars_os() {
+        if is_npm_env_key(&key) {
+            command.env_remove(key);
+        }
+    }
+}
+
 impl Process {
     fn spawn(plan: Plan, command: Command) -> Result<Arc<Self>> {
         let script = plan.script().to_owned();
@@ -345,6 +368,7 @@ impl Process {
         script: String,
         mut command: Command,
     ) -> Result<Arc<Self>> {
+        clean_npm_env(&mut command);
         let mut tree = Tree::spawn(&mut command)?;
         let mut pipes = tree.pipes()?;
         let process = Arc::new(Self {
