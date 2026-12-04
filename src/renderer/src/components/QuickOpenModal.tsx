@@ -99,8 +99,10 @@ export function QuickOpenModal({
     }
   }, [open])
 
+  const projectPath = project?.path ?? null
+
   useEffect(() => {
-    if (!open || !project) return
+    if (!open || !projectPath) return
     let active = true
     const load = async () => {
       setLoading(true)
@@ -113,7 +115,7 @@ export function QuickOpenModal({
       } catch (err) {
         if (!active) return
         setFiles([])
-        setError(t(`error.${clientError(err)}`))
+        setError(locale.t(`error.${clientError(err)}`))
       } finally {
         if (active) setLoading(false)
       }
@@ -122,7 +124,7 @@ export function QuickOpenModal({
     return () => {
       active = false
     }
-  }, [open, project, t])
+  }, [open, projectPath])
 
   const results = useMemo(() => {
     const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
