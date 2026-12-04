@@ -16,6 +16,7 @@ import { CloneRepoModal } from '../components/CloneRepoModal'
 import { Explorer } from '../components/Explorer'
 import { GitHubModal } from '../components/GitHubModal'
 import { IconButton } from '../components/IconButton'
+import { QuickOpenModal } from '../components/QuickOpenModal'
 import { Settings } from '../components/Settings'
 import { SourceControl } from '../components/SourceControl'
 import { StatusBar } from '../components/StatusBar'
@@ -52,6 +53,7 @@ export function App() {
       terminalPanel: state.terminalPanel === 'unopened' ? 'unopened' : 'hidden'
     }))
   const showSettings = useSession((state) => state.showSettings)
+  const showQuickOpen = useSession((state) => state.showQuickOpen)
   const error = useSession((state) => state.error)
   const [showGitHub, setShowGitHub] = useState(false)
   const [showCloneRepo, setShowCloneRepo] = useState(false)
@@ -275,6 +277,11 @@ export function App() {
         onUserChange={setGithubUser}
         onOpenAuth={() => setShowGitHub(true)}
         onClose={() => setShowCloneRepo(false)}
+      />
+      <QuickOpenModal
+        open={showQuickOpen}
+        project={project}
+        onClose={() => setSession({ showQuickOpen: false })}
       />
     </div>
   )

@@ -19,6 +19,7 @@ interface Session {
   terminalPanel: 'unopened' | 'visible' | 'hidden'
   outputVisible: boolean
   showSettings: boolean
+  showQuickOpen: boolean
   error?: ErrorCode
 }
 
@@ -34,7 +35,8 @@ export const useSession = create<Session>(() => ({
   sidebar: true,
   terminalPanel: 'unopened',
   outputVisible: false,
-  showSettings: false
+  showSettings: false,
+  showQuickOpen: false
 }))
 
 export const session = useSession.getState

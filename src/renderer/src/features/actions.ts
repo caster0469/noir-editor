@@ -111,7 +111,13 @@ export async function toggleFolder(path: string) {
 
 async function setProject(project: Project | null) {
   if (project?.path === session().project?.path) return
-  setSession({ project, directories: {}, expanded: [], sidebar: true })
+  setSession({
+    project,
+    directories: {},
+    expanded: [],
+    sidebar: true,
+    showQuickOpen: false
+  })
   if (project) {
     await loadDirectory(project.path)
     await syncWatch()
@@ -444,6 +450,9 @@ export async function execute(command: Command) {
       return setSession({ sidebar: !sidebar })
     case 'preferences':
       return setSession({ showSettings: !showSettings })
+    case 'quickOpen':
+      if (!session().project) return
+      return setSession({ showQuickOpen: !session().showQuickOpen })
     case 'saveAll':
       await saveAll(tabs)
       return

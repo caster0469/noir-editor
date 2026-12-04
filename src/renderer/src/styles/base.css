@@ -1714,3 +1714,105 @@ svg {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.quick-open-dialog {
+  margin: 12vh auto auto;
+  width: min(560px, 92vw);
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--sidebar);
+  color: var(--text);
+}
+
+.quick-open-dialog::backdrop {
+  background: var(--dialog-backdrop);
+}
+
+.quick-open-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--control);
+  border-radius: 3px;
+  background: var(--background);
+  color: var(--secondary);
+}
+
+.quick-open-search:focus-within {
+  border-color: var(--secondary);
+}
+
+.quick-open-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  outline: none;
+}
+
+.quick-open-search input::placeholder {
+  color: var(--secondary);
+}
+
+.quick-open-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  max-height: min(360px, 52vh);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--background);
+}
+
+.quick-open-list li + li {
+  border-top: 1px solid var(--border);
+}
+
+.quick-open-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  text-align: left;
+  background: transparent;
+  color: var(--text);
+}
+
+.quick-open-item svg {
+  flex-shrink: 0;
+  color: var(--secondary);
+}
+
+.quick-open-item:hover,
+.quick-open-item.is-selected {
+  background: var(--hover);
+}
+
+.quick-open-name {
+  font-weight: 560;
+  flex-shrink: 0;
+}
+
+.quick-open-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--secondary);
+  font-size: 12px;
+}
+
+.quick-open-status {
+  margin-top: 10px;
+  padding: 14px 12px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--background);
+  color: var(--secondary);
+}
+

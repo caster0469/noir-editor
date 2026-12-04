@@ -38,6 +38,7 @@ const common: Record<string, Command> = {
   'shift+n': 'newWindow',
   f: 'find',
   b: 'toggleSidebar',
+  p: 'quickOpen',
   ',': 'preferences'
 }
 const platform: Record<string, Command> = isMac

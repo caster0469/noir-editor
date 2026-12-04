@@ -408,3 +408,119 @@ fn snapshot(path: &Path, verify: impl Fn() -> Result<()>) -> Result<(Vec<u8>, Pe
     }
     Ok((bytes, after.permissions()))
 }
+
+const MAX_WORKSPACE_FILES: usize = 5_000;
+
+fn ignored_workspace_dir(name: &str) -> bool {
+    matches!(
+        name,
+        ".git"
+            | "node_modules"
+            | "dist"
+            | "target"
+            | ".next"
+            | ".nuxt"
+            | ".svelte-kit"
+            | ".turbo"
+            | ".cache"
+            | "out"
+            | "build"
+            | "__pycache__"
+            | ".venv"
+            | "venv"
+    )
+}
+
+pub fn list_workspace_files(scope: &Scope) -> Result<Vec<String>> {
+    let Some(root) = scope.root.as_deref() else {
+        return Ok(Vec::new());
+    };
+    scope.verify(root, true, false)?;
+
+    let mut files = Vec::new();
+    let mut queue = std::collections::VecDeque::from([root.to_path_buf()]);
+
+    while let Some(dir) = queue.pop_front() {
+        if files.len() >= MAX_WORKSPACE_FILES {
+            break;
+        }
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(error)
+                if dir != root
+                    && matches!(
+                        error.kind(),
+                        std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+                    ) =>
+            {
+                continue;
+            }
+            Err(error) => return Err(error.into()),
+        };
+
+        let mut children = Vec::new();
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(_) => continue,
+            };
+            let Some(name) = entry
+                .file_name()
+                .into_string()
+                .ok()
+                .filter(|name| !temporary(name))
+            else {
+                continue;
+            };
+            children.push((name, entry.path()));
+        }
+        children.sort_by(|a, b| a.0.cmp(&b.0));
+
+        for (name, target) in children {
+            let metadata = match fs::symlink_metadata(&target) {
+                Ok(metadata) => metadata,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+                    ) =>
+                {
+                    continue;
+                }
+                Err(error) => return Err(error.into()),
+            };
+            if is_link(&metadata) {
+                continue;
+            }
+            if metadata.is_dir() {
+                if !ignored_workspace_dir(&name) {
+                    queue.push_back(target);
+                }
+            } else if metadata.is_file() {
+                if let Ok(rel) = target.strip_prefix(root) {
+                    let parts: Vec<&str> = rel
+                        .components()
+                        .filter_map(|component| match component {
+                            std::path::Component::Normal(part) => part.to_str(),
+                            _ => None,
+                        })
+                        .collect();
+                    if !parts.is_empty() {
+                        files.push(parts.join("/"));
+                        if files.len() >= MAX_WORKSPACE_FILES {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    files.sort_by(|a, b| {
+        a.to_lowercase()
+            .cmp(&b.to_lowercase())
+            .then_with(|| a.cmp(b))
+    });
+    Ok(files)
+}
+
