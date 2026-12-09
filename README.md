@@ -25,7 +25,7 @@ Noir はフロントエンド（React / TypeScript / Vite）とバックエン�
 
 #### Windows
 
-Visual Studio Build Tools の「C++ によるデスクトップ開発」、Microsoft Edge WebView2 Runtime（102 以降）、Rust の MSVC ターゲットが必要です。PowerShell を開いて次を実行します。
+Visual Studio Build Tools の「C++ によるデスクトップ開発」、Microsoft Edge WebView2 Runtime（102 以降）、Rust の MSVC ターゲット、Node.js（22.13.0 以降の 22.x または 24.x）が必要です。PowerShell を開いて次を実行します。
 
 ```powershell
 # 1. 基本ツールを winget でインストール
@@ -33,12 +33,13 @@ winget install -e --id Git.Git
 winget install -e --id Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 winget install -e --id Microsoft.EdgeWebView2Runtime
 winget install -e --id Rustlang.Rustup
-winget install -e --id OpenJS.NodeJS
 ```
 
-> - すでに Visual Studio 2022 本体がある場合は、`BuildTools` の代わりに Visual Studio Installer から「C++ によるデスクトップ開発」を追加してください。
+> - すでに Visual Studio 2022 や Build Tools がインストールされている場合、上の `winget` コマンドは `Found an existing package already installed` / `No available upgrade found` と表示して終了し、`--override` によるコンポーネント追加は実行されません。その場合はスタートメニューから **Visual Studio Installer** を開き、該当製品の **「変更」** から **「C++ によるデスクトップ開発」** が入っているか確認してください（すでにチェックが入っていればそのまま次へ進めます）。
 > - Windows 11 では WebView2 Runtime が標準搭載されていることが多く、既に導入済みの場合はスキップされます。
-> - Node.js を 22.x LTS にしたい場合は `OpenJS.NodeJS.LTS` を指定してください。
+> - `Rustlang.Rustup` の途中でセットアップの選択画面が出た場合は、既定のオプション（`1`）で進めてください。
+
+次に **Node.js（24.x 推奨、または 22.13.0 以降の 22.x）** を導入します。`winget` の `OpenJS.NodeJS` / `OpenJS.NodeJS.LTS` は要件外の最新メジャー版（例: `v26.x`）が入ることがあるため、[Node.js 公式サイト](https://nodejs.org/ja/download) でバージョンに **v24.x**（または **v22.x**）を選んでインストールするか、`fnm` や `nvm-windows` などのバージョン管理ツールで導入してください。
 
 インストールが終わったら **PowerShell を一度閉じて開き直し**、Rust と pnpm を設定します。
 
@@ -53,11 +54,11 @@ rustup component add rustfmt clippy
 npm install -g pnpm@11.25.0
 ```
 
-> PowerShell で `pnpm` を実行したときにスクリプト実行ポリシーのエラーが出る場合は、次を一度実行してください。
->
-> ```powershell
-> Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
-> ```
+> - PowerShell を開き直しても `rustup` や `cargo` が見つからない場合は、次の確認手順と [トラブルシューティング](#よくあるつまずきトラブルシューティング) を参照してください。
+> - PowerShell で `pnpm` を実行したときにスクリプト実行ポリシーのエラーが出る場合は、次を一度実行してください。
+>   ```powershell
+>   Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+>   ```
 
 #### Ubuntu / Debian（Linux）
 
@@ -120,6 +121,8 @@ node -v
 pnpm -v
 ```
 
+> 特に `rustc` / `cargo` が表示されないまま進むと、`pnpm dev` 実行時に `failed to run 'cargo metadata' ... program not found` で失敗します。また、`node -v` は `v22.13.0` 以降の `v22.x` または `v24.x` になっていることを確認してください。
+
 ---
 
 ### 手順 2: リポジトリの取得と依存関係のインストール
@@ -132,7 +135,7 @@ cd noir-editor
 pnpm install --frozen-lockfile
 ```
 
-> GitHub から ZIP をダウンロードして展開した場合は、フォルダーが二重（例: `noir-editor-main/noir-editor-main`）になることがあります。`package.json` が直下にあるフォルダーへ `cd` してから実行してください。
+> GitHub から ZIP をダウンロードして展開した場合は、日本語を含むパス（例: `Downloads\開発\...`）を避けて `C:\dev\noir-editor` のような英数字のみのパスに配置し、`package.json` が直下にあるフォルダー（フォルダーが `noir-editor-main/noir-editor-main` のように二重になることがあります）へ `cd` してから実行してください。
 
 ---
 
@@ -202,7 +205,12 @@ pnpm dev
 
 ### よくあるつまずき（トラブルシューティング）
 
-- **`pnpm` や `cargo` が「認識されません」と表示される**: ツールをインストールした直後は `PATH` が反映されていないことがあります。端末（PowerShell / ターミナル）を一度閉じて開き直してください。Windows で `pnpm` だけ認識されない場合は、`npm prefix -g` で表示されるフォルダーをユーザー環境変数 `Path` に追加してください。
+- **`failed to run 'cargo metadata' ... program not found` と表示される**: **Rust / Cargo が未インストール、または `PATH` に通っていません**（Visual Studio Build Tools ではなく Rust 側の問題です）。まず端末（PowerShell / ターミナル）を閉じて開き直し、`cargo --version` を確認してください。Windows でそれでも見つからない場合は、PowerShell で `Test-Path "$env:USERPROFILE\.cargo\bin\cargo.exe"` を実行します。
+  - `True` の場合: ユーザー環境変数 `Path` に `%USERPROFILE%\.cargo\bin` を追加して PowerShell を開き直してください。
+  - `False` の場合: `winget install -e --id Rustlang.Rustup` または [rustup.rs](https://rustup.rs/) のインストーラー（`rustup-init.exe`）で Rust を導入し、PowerShell を開き直してから `rustup default stable-x86_64-pc-windows-msvc`（ARM64 の場合は `stable-aarch64-pc-windows-msvc`）を実行してください。
+- **`[WARN] Unsupported engine: wanted: {"node":"^22.13.0 || ^24.0.0"}` と表示される**: 導入されている Node.js が要件外のバージョン（例: `v26.x`）になっている警告です。これ自体は警告であり、直後に `cargo metadata ... program not found` などのエラーが出ている場合は、まずエラー側の原因を解消してください。警告を消してサポート対象バージョンに揃えるには、`node -v` を確認のうえ、[Node.js 公式サイト](https://nodejs.org/ja/download) や `fnm` / `nvm-windows` などで **24.x**（または **22.13.0 以降の 22.x**）に切り替えてください。
+- **Windows で `Microsoft.VisualStudio.2022.BuildTools` の `winget install` が `Found an existing package already installed` / `No available upgrade found` で終わる**: Build Tools 本体はすでにインストール済みのため、`--override` によるコンポーネント追加は実行されません。スタートメニューから **Visual Studio Installer** を開き、Build Tools（または Visual Studio）の **「変更」** から **「C++ によるデスクトップ開発」** にチェックが入っているか確認してください（すでに入っていれば追加操作は不要です）。
+- **`pnpm` が「認識されません」と表示される**: インストール直後は `PATH` が反映されていないことがあります。端末（PowerShell / ターミナル）を一度閉じて開き直してください。Windows でそれでも認識されない場合は、`npm prefix -g` で表示されるフォルダーをユーザー環境変数 `Path` に追加してください。
 - **`No package.json found` と表示される**: 現在の作業フォルダーに `package.json` がありません。`ls`（Windows の場合は `dir`）で中身を確認し、`package.json` があるフォルダーへ `cd` してください。
 - **Rust のビルドで Edition 2024 関連のエラーが出る**: 古い Rust が入っています。`rustup update stable` で最新版へ更新してください。
 
