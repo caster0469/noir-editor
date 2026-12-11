@@ -32,6 +32,17 @@ interface Session {
   lspStatus: Partial<Record<LanguageServerKind, LspStatus>>
   showSettings: boolean
   showQuickOpen: boolean
+  formatDiff?: {
+    tabId: number
+    path: string
+    name: string
+    before: string
+    after: string
+  }
+  formatNotice?: {
+    kind: 'info' | 'warning' | 'error'
+    message: string
+  }
   error?: ErrorCode
 }
 

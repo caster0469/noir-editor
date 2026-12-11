@@ -1,4 +1,4 @@
-import { lspEnsure, noir } from '../services/platform'
+import { formatCode, lspEnsure, noir } from '../services/platform'
 import type { Command, Document, Entry, Project } from '../../../shared/ipc'
 import type { Preferences, Settings } from '../../../shared/settings'
 import { locale } from '../locales'
@@ -211,9 +211,24 @@ export async function setup() {
 
 async function saveTab(id: number, copy = false) {
   const tab = session().tabs.find((entry) => entry.id === id)
-  const doc = editor?.getState(id)?.doc
+  let doc = editor?.getState(id)?.doc
   if (!tab || !doc) return true
   if (!copy && !tab.dirty) return true
+  if (!copy && session().settings.preferences.formatOnSave) {
+    const currentText = doc.toString()
+    const formatted = await formatCode({
+      path: tab.file.path,
+      text: currentText
+    })
+    if (
+      formatted.ok &&
+      formatted.value.status === 'formatted' &&
+      formatted.value.text !== currentText
+    ) {
+      editor?.applyFormattedText(id, formatted.value.text)
+      doc = editor?.getState(id)?.doc ?? doc
+    }
+  }
   const content = contentOf(tab, doc)
   let saved: Document | null
   try {
@@ -303,7 +318,13 @@ function dropTabs(ids: number[]) {
   const index = tabs.findIndex((tab) => tab.id === active)
   for (const tab of dropped) notifyLspClose(tab.file.path)
   for (const id of ids) editor?.removeState(id)
-  setSession({ tabs: remaining })
+  const currentDiff = session().formatDiff
+  setSession({
+    tabs: remaining,
+    ...(currentDiff && ids.includes(currentDiff.tabId)
+      ? { formatDiff: undefined }
+      : {})
+  })
   if (active !== null && ids.includes(active))
     editor?.activate(
       remaining[Math.min(index, remaining.length - 1)]?.id ?? null
@@ -502,3 +523,87 @@ export async function execute(command: Command) {
   }
   if (!showSettings) editor?.executeCommand(command)
 }
+
+let formatNoticeTimer: ReturnType<typeof setTimeout> | undefined
+
+export function clearFormatNotice() {
+  if (formatNoticeTimer) {
+    clearTimeout(formatNoticeTimer)
+    formatNoticeTimer = undefined
+  }
+  setSession({ formatNotice: undefined })
+}
+
+function showFormatNotice(kind: 'info' | 'warning' | 'error', message: string) {
+  if (formatNoticeTimer) clearTimeout(formatNoticeTimer)
+  setSession({ formatNotice: { kind, message } })
+  formatNoticeTimer = setTimeout(() => {
+    formatNoticeTimer = undefined
+    setSession({ formatNotice: undefined })
+  }, 4000)
+}
+
+export async function formatActiveTab() {
+  const { active, tabs } = session()
+  if (active === null) return
+  const tab = tabs.find((entry) => entry.id === active)
+  const editors = (editor ??= await import('./editors'))
+  const doc = editors.getState(active)?.doc
+  if (!tab || !doc) return
+
+  clearFormatNotice()
+  const before = doc.toString()
+  const result = await formatCode({ path: tab.file.path, text: before })
+  if (!result.ok) {
+    showFormatNotice('error', locale.t(`error.${result.error}`))
+    return
+  }
+
+  const response = result.value
+  switch (response.status) {
+    case 'unsupported':
+      showFormatNotice('info', locale.t('format.unsupported'))
+      return
+    case 'notInstalled':
+      showFormatNotice(
+        'warning',
+        locale.t('format.notInstalled', { tool: response.tool })
+      )
+      return
+    case 'syntaxError':
+      showFormatNotice(
+        'error',
+        locale.t('format.syntaxError', { message: response.message })
+      )
+      return
+    case 'formatted':
+      if (response.text === before) {
+        showFormatNotice('info', locale.t('format.alreadyFormatted'))
+        return
+      }
+      setSession({
+        formatDiff: {
+          tabId: tab.id,
+          path: tab.file.path,
+          name: tab.file.name,
+          before,
+          after: response.text
+        }
+      })
+  }
+}
+
+export function applyFormatDiff() {
+  const diff = session().formatDiff
+  if (!diff) return
+  editor?.applyFormattedText(diff.tabId, diff.after)
+  setSession({ formatDiff: undefined })
+  clearFormatNotice()
+}
+
+export function cancelFormatDiff() {
+  if (!session().formatDiff) return
+  setSession({ formatDiff: undefined })
+  editor?.currentView()?.focus()
+}
+

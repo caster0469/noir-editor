@@ -42,6 +42,7 @@
   "wrap": "Soft wrap",
   "lineNumbers": "Line numbers",
   "dotfiles": "Show dotfiles",
+  "formatOnSave": "Format on save",
   "apply": "Apply Settings",
   "settingsSaved": "Settings saved",
   "initializing": "Opening Noir…",
@@ -288,5 +289,18 @@
     "hide": "Hide Problems",
     "empty": "No problems have been detected.",
     "notInstalled": "TypeScript language server (typescript-language-server) is not installed."
+  },
+  "format": {
+    "action": "Format",
+    "shortcut": "Format Code (Shift+Alt+F)",
+    "diffTitle": "Format Preview",
+    "before": "Before",
+    "after": "After",
+    "apply": "Apply",
+    "cancel": "Cancel",
+    "alreadyFormatted": "Already formatted.",
+    "unsupported": "Formatting is not supported for this file type.",
+    "notInstalled": "Formatter not installed: {{tool}}",
+    "syntaxError": "Could not format: {{message}}"
   }
 }

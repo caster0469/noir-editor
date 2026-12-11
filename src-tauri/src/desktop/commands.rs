@@ -74,6 +74,30 @@ pub async fn detect_environment(
     .map_err(|_| Error::Io)
 }
 
+#[tauri::command]
+pub async fn format_code(
+    window: Webview,
+    request: crate::formatter::FormatRequest,
+) -> Result<crate::formatter::FormatResponse> {
+    if request.path.as_os_str().is_empty()
+        || request.path.to_string_lossy().contains('\0')
+        || request.text.len() > crate::text::MAX_BYTES
+    {
+        return Err(Error::Invalid);
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = windows::verified_session(&window)?;
+        let root = lock(&session.files)?.root.clone();
+        Ok(crate::formatter::format_text(
+            root.as_deref(),
+            &request.path,
+            &request.text,
+        ))
+    })
+    .await
+    .map_err(|_| Error::Io)?
+}
+
 #[derive(Serialize)]
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
 pub enum InstallToolResponse {

@@ -14,6 +14,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "github_clone",
             "git",
             "lsp",
+            "format_code",
         ]),
     ))?;
     Ok(())

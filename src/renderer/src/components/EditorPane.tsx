@@ -1,7 +1,17 @@
-import { AlertTriangle, ChevronRight, X } from 'lucide-react'
-import { useLayoutEffect, useRef } from 'react'
-import { closeTab, execute, reloadTab, run } from '../features/actions'
+import { AlignLeft, AlertTriangle, ChevronRight, X } from 'lucide-react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  applyFormatDiff,
+  cancelFormatDiff,
+  clearFormatNotice,
+  closeTab,
+  execute,
+  formatActiveTab,
+  reloadTab,
+  run
+} from '../features/actions'
 import { within } from '../features/client'
+import { computeSideBySideDiff } from '../features/diff'
 import { activate, mountEditor } from '../features/editors'
 import { locale } from '../locales'
 import { useSession } from '../stores/session'
@@ -12,6 +22,9 @@ export default function EditorPane() {
   const tabs = useSession((state) => state.tabs)
   const active = useSession((state) => state.active)
   const project = useSession((state) => state.project)
+  const formatDiff = useSession((state) => state.formatDiff)
+  const formatNotice = useSession((state) => state.formatNotice)
+  const [formatting, setFormatting] = useState(false)
   const tab = tabs.find((current) => current.id === active)
   const t = locale.t.bind(locale)
   const relative =
@@ -23,6 +36,21 @@ export default function EditorPane() {
       ? [project.name, ...relative]
       : [tab.file.name]
     : []
+  const activeDiff =
+    formatDiff && tab && formatDiff.tabId === tab.id ? formatDiff : undefined
+
+  const handleFormat = () => {
+    if (formatting) return
+    setFormatting(true)
+    void run(async () => {
+      try {
+        await formatActiveTab()
+      } finally {
+        setFormatting(false)
+      }
+    })
+  }
+
   return (
     <>
       <div className="tabs" aria-label={t('tabs')}>
@@ -54,14 +82,39 @@ export default function EditorPane() {
           </div>
         ))}
       </div>
-      <nav className="breadcrumbs" aria-label={t('breadcrumbs')}>
-        {breadcrumbs.map((crumb, index) => (
-          <span key={index} title={crumb}>
-            {index > 0 && <ChevronRight size={13} />}
-            {crumb}
-          </span>
-        ))}
-      </nav>
+      <div className="breadcrumbs-bar">
+        <nav className="breadcrumbs" aria-label={t('breadcrumbs')}>
+          {breadcrumbs.map((crumb, index) => (
+            <span key={index} title={crumb}>
+              {index > 0 && <ChevronRight size={13} />}
+              {crumb}
+            </span>
+          ))}
+        </nav>
+        {tab && (
+          <button
+            type="button"
+            className="format-button"
+            title={t('format.shortcut')}
+            disabled={formatting}
+            onClick={handleFormat}
+          >
+            <AlignLeft size={13} />
+            <span>{t('format.action')}</span>
+          </button>
+        )}
+      </div>
+      {formatNotice && (
+        <div
+          role="status"
+          className={`format-notice format-notice-${formatNotice.kind}`}
+        >
+          <span>{formatNotice.message}</span>
+          <IconButton label={t('close')} onClick={clearFormatNotice}>
+            <X size={13} />
+          </IconButton>
+        </div>
+      )}
       {tab?.status && (
         <div role="status" className="disk-notice">
           <AlertTriangle size={16} />
@@ -88,12 +141,94 @@ export default function EditorPane() {
           </button>
         </div>
       )}
-      <EditorSurface />
+      {activeDiff && (
+        <FormatDiffView
+          name={activeDiff.name}
+          before={activeDiff.before}
+          after={activeDiff.after}
+        />
+      )}
+      <EditorSurface hidden={Boolean(activeDiff)} />
     </>
   )
 }
 
-function EditorSurface() {
+function FormatDiffView({
+  name,
+  before,
+  after
+}: {
+  name: string
+  before: string
+  after: string
+}) {
+  const t = locale.t.bind(locale)
+  const rows = useMemo(
+    () => computeSideBySideDiff(before, after),
+    [before, after]
+  )
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        cancelFormatDiff()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [])
+
+  return (
+    <section
+      className="format-diff-view"
+      aria-label={`${t('format.diffTitle')}: ${name}`}
+    >
+      <div className="format-diff-toolbar">
+        <span className="format-diff-title">
+          {t('format.diffTitle')} — {name}
+        </span>
+        <div className="format-diff-actions">
+          <button
+            type="button"
+            className="button"
+            onClick={() => cancelFormatDiff()}
+          >
+            {t('format.cancel')}
+          </button>
+          <button
+            type="button"
+            className="button button-primary"
+            onClick={() => applyFormatDiff()}
+          >
+            {t('format.apply')}
+          </button>
+        </div>
+      </div>
+      <div className="format-diff-headers">
+        <div className="format-diff-col-header">{t('format.before')}</div>
+        <div className="format-diff-col-header">{t('format.after')}</div>
+      </div>
+      <div className="format-diff-scroll">
+        {rows.map((row, index) => (
+          <div className="format-diff-row" key={index}>
+            <div className={`format-diff-cell format-diff-${row.leftType}`}>
+              <span className="format-diff-ln">{row.leftLine ?? ''}</span>
+              <code className="format-diff-code">{row.leftText || ' '}</code>
+            </div>
+            <div className={`format-diff-cell format-diff-${row.rightType}`}>
+              <span className="format-diff-ln">{row.rightLine ?? ''}</span>
+              <code className="format-diff-code">{row.rightText || ' '}</code>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function EditorSurface({ hidden }: { hidden: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   const label = locale.t('editor')
   useLayoutEffect(() => {
@@ -103,5 +238,5 @@ function EditorSurface() {
   useLayoutEffect(() => {
     ref.current?.querySelector('.cm-content')?.setAttribute('aria-label', label)
   }, [label])
-  return <div className="editor-surface" ref={ref} />
+  return <div className="editor-surface" hidden={hidden} ref={ref} />
 }

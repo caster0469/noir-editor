@@ -234,3 +234,22 @@ export function applyPreferences(preferences: Preferences) {
   }
   view?.requestMeasure()
 }
+
+export function applyFormattedText(id: number, text: string) {
+  const state = displayed === id && view ? view.state : states.get(id)
+  if (!state) return
+  if (state.doc.toString() === text) return
+  const head = Math.min(state.selection.main.head, text.length)
+  const transaction = state.update({
+    changes: { from: 0, to: state.doc.length, insert: text },
+    selection: EditorSelection.cursor(head)
+  })
+  if (displayed === id && view) {
+    view.dispatch(transaction)
+    view.focus()
+    updateCursor(view.state)
+  } else {
+    states.set(id, transaction.state)
+  }
+}
+

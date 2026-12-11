@@ -18,7 +18,8 @@ export const preferencesPatchSchema = z.strictObject({
   tabSize: z.number().int().min(1).max(8).optional(),
   wrap: z.boolean().optional(),
   lineNumbers: z.boolean().optional(),
-  showDotfiles: z.boolean().optional()
+  showDotfiles: z.boolean().optional(),
+  formatOnSave: z.boolean().optional()
 })
 
 export type Preferences = Required<z.infer<typeof preferencesPatchSchema>>
