@@ -481,6 +481,18 @@ pub async fn lsp(
                 let hover = session.lsp.hover(&path, line, character)?;
                 Ok(crate::lsp::LspResponse::Hover(hover))
             }
+            crate::lsp::LspRequest::Definition {
+                path,
+                line,
+                character,
+            } => {
+                lock(&session.files)?.verify(&path, false, false)?;
+                let location =
+                    session
+                        .lsp
+                        .definition(workspace.as_deref(), &path, line, character)?;
+                Ok(crate::lsp::LspResponse::Definition(location))
+            }
             crate::lsp::LspRequest::Shutdown => {
                 session.lsp.shutdown();
                 Ok(crate::lsp::LspResponse::Ack)

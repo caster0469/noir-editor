@@ -23,12 +23,16 @@ const loaders = {
   Markdown: () =>
     import('@codemirror/lang-markdown').then(({ markdown }) => markdown()),
   SQL: () => import('@codemirror/lang-sql').then(({ sql }) => sql()),
-  YAML: () => import('@codemirror/lang-yaml').then(({ yaml }) => yaml())
+  YAML: () => import('@codemirror/lang-yaml').then(({ yaml }) => yaml()),
+  Python: () => import('@codemirror/lang-python').then(({ python }) => python()),
+  Rust: () => import('@codemirror/lang-rust').then(({ rust }) => rust()),
+  Java: () => import('@codemirror/lang-java').then(({ java }) => java())
 }
 const extensions: Record<string, keyof typeof loaders> = {
   html: 'HTML',
   htm: 'HTML',
   css: 'CSS',
+  scss: 'CSS',
   js: 'JavaScript',
   mjs: 'JavaScript',
   cjs: 'JavaScript',
@@ -42,7 +46,10 @@ const extensions: Record<string, keyof typeof loaders> = {
   markdown: 'Markdown',
   sql: 'SQL',
   yaml: 'YAML',
-  yml: 'YAML'
+  yml: 'YAML',
+  py: 'Python',
+  rs: 'Rust',
+  java: 'Java'
 }
 
 export function languageOf(name: string) {

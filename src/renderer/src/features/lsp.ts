@@ -7,7 +7,7 @@ import {
 } from '@codemirror/autocomplete'
 import type { Diagnostic } from '@codemirror/lint'
 import { Facet, type Extension, type Text } from '@codemirror/state'
-import { EditorView, hoverTooltip } from '@codemirror/view'
+import { EditorView, hoverTooltip, keymap } from '@codemirror/view'
 import type {
   DiagnosticSeverity,
   LanguageServerKind,
@@ -15,6 +15,7 @@ import type {
 } from '../../../shared/ipc'
 import {
   lspCompletion,
+  lspDefinition,
   lspDidChange,
   lspDidClose,
   lspDidOpen,
@@ -42,7 +43,16 @@ const extensionMap: Record<
   js: { language: 'typeScript', languageId: 'javascript' },
   jsx: { language: 'typeScript', languageId: 'javascriptreact' },
   mjs: { language: 'typeScript', languageId: 'javascript' },
-  cjs: { language: 'typeScript', languageId: 'javascript' }
+  cjs: { language: 'typeScript', languageId: 'javascript' },
+  py: { language: 'python', languageId: 'python' },
+  rs: { language: 'rust', languageId: 'rust' },
+  html: { language: 'html', languageId: 'html' },
+  htm: { language: 'html', languageId: 'html' },
+  css: { language: 'css', languageId: 'css' },
+  scss: { language: 'css', languageId: 'scss' },
+  json: { language: 'json', languageId: 'json' },
+  java: { language: 'java', languageId: 'java' },
+  go: { language: 'go', languageId: 'go' }
 }
 
 export function lspLanguageForPath(
@@ -374,6 +384,67 @@ const lspHoverTooltip = hoverTooltip(
   { hideOnChange: true }
 )
 
+async function goToDefinitionAt(view: EditorView, pos: number) {
+  const path = view.state.facet(filePathFacet)
+  if (!path) return
+  const target = lspLanguageForPath(path)
+  if (!target) return
+
+  try {
+    await flushPendingChange(
+      path,
+      target.languageId,
+      view.state.doc.toString()
+    )
+    const lineInfo = view.state.doc.lineAt(pos)
+    const line = lineInfo.number - 1
+    const character = pos - lineInfo.from
+    const result = await lspDefinition(path, line, character)
+    if (!result.ok || !result.value) return
+    const location = result.value
+    const { openPathAt, run } = await import('./actions')
+    await run(() => openPathAt(location.path, location.line, location.column))
+  } catch {
+    // Skip quietly when LSP is unavailable
+  }
+}
+
+const isMacPlatform =
+  typeof navigator !== 'undefined' &&
+  /Mac|iPhone|iPad|iPod/i.test(navigator.platform)
+
+const definitionKeymap = keymap.of([
+  {
+    key: 'F12',
+    run: (view) => {
+      const path = view.state.facet(filePathFacet)
+      if (!path || !lspLanguageForPath(path)) return false
+      void goToDefinitionAt(view, view.state.selection.main.head)
+      return true
+    }
+  }
+])
+
+const definitionClickHandler = EditorView.domEventHandlers({
+  mousedown(event, view) {
+    if (event.button !== 0 || event.altKey || event.shiftKey) return false
+    const modifier = isMacPlatform
+      ? event.metaKey && !event.ctrlKey
+      : event.ctrlKey && !event.metaKey
+    if (!modifier) return false
+
+    const path = view.state.facet(filePathFacet)
+    if (!path || !lspLanguageForPath(path)) return false
+
+    const pos = view.posAtCoords({ x: event.clientX, y: event.clientY })
+    if (pos === null) return false
+
+    event.preventDefault()
+    void goToDefinitionAt(view, pos)
+    return true
+  }
+})
+
 export function lspEditorExtensions(): Extension {
   return [
     autocompletion({
@@ -381,6 +452,8 @@ export function lspEditorExtensions(): Extension {
       activateOnTyping: true
     }),
     dotTriggerCompletion,
-    lspHoverTooltip
+    lspHoverTooltip,
+    definitionKeymap,
+    definitionClickHandler
   ]
 }

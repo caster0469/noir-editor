@@ -31,20 +31,61 @@ const MAX_COMPLETION_ITEMS: usize = 100;
 #[serde(rename_all = "camelCase")]
 pub enum LanguageServerKind {
     TypeScript,
+    Python,
+    Rust,
+    Html,
+    Css,
+    Json,
+    Java,
+    Go,
 }
 
-pub struct LanguageServerSpec {
+pub struct ServerCandidate {
     pub binary: &'static str,
     pub args: &'static [&'static str],
 }
 
 impl LanguageServerKind {
-    pub fn spec(self) -> LanguageServerSpec {
+    pub fn candidates(self) -> &'static [ServerCandidate] {
         match self {
-            Self::TypeScript => LanguageServerSpec {
+            Self::TypeScript => &[ServerCandidate {
                 binary: "typescript-language-server",
                 args: &["--stdio"],
-            },
+            }],
+            Self::Python => &[
+                ServerCandidate {
+                    binary: "pyright-langserver",
+                    args: &["--stdio"],
+                },
+                ServerCandidate {
+                    binary: "pylsp",
+                    args: &[],
+                },
+            ],
+            Self::Rust => &[ServerCandidate {
+                binary: "rust-analyzer",
+                args: &[],
+            }],
+            Self::Html => &[ServerCandidate {
+                binary: "vscode-html-language-server",
+                args: &["--stdio"],
+            }],
+            Self::Css => &[ServerCandidate {
+                binary: "vscode-css-language-server",
+                args: &["--stdio"],
+            }],
+            Self::Json => &[ServerCandidate {
+                binary: "vscode-json-language-server",
+                args: &["--stdio"],
+            }],
+            Self::Java => &[ServerCandidate {
+                binary: "jdtls",
+                args: &[],
+            }],
+            Self::Go => &[ServerCandidate {
+                binary: "gopls",
+                args: &[],
+            }],
         }
     }
 
@@ -52,6 +93,13 @@ impl LanguageServerKind {
         let ext = path.extension()?.to_str()?.to_ascii_lowercase();
         match ext.as_str() {
             "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" => Some(Self::TypeScript),
+            "py" => Some(Self::Python),
+            "rs" => Some(Self::Rust),
+            "html" | "htm" => Some(Self::Html),
+            "css" | "scss" => Some(Self::Css),
+            "json" => Some(Self::Json),
+            "java" => Some(Self::Java),
+            "go" => Some(Self::Go),
             _ => None,
         }
     }
@@ -154,6 +202,14 @@ pub struct LspHover {
     pub range: Option<LspRange>,
 }
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LspLocation {
+    pub path: String,
+    pub line: u32,
+    pub column: u32,
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "operation", rename_all = "camelCase", deny_unknown_fields)]
 pub enum LspRequest {
@@ -196,6 +252,12 @@ pub enum LspRequest {
         line: u32,
         character: u32,
     },
+    #[serde(rename_all = "camelCase")]
+    Definition {
+        path: PathBuf,
+        line: u32,
+        character: u32,
+    },
     Shutdown,
 }
 
@@ -205,6 +267,7 @@ pub enum LspResponse {
     Status(LspStatus),
     Completion(Vec<LspCompletionItem>),
     Hover(Option<LspHover>),
+    Definition(Option<LspLocation>),
     Ack,
 }
 
@@ -249,8 +312,7 @@ impl LspManager {
             }
         }
 
-        let spec = language.spec();
-        let Some(executable) = resolve_server_binary(workspace, spec.binary) else {
+        let Some((executable, args)) = resolve_server_candidate(workspace, language) else {
             let status = LspStatus::not_installed(language);
             let _ = windows::emit(app, label, Notification::LspStatus(status.clone()));
             return status;
@@ -261,7 +323,7 @@ impl LspManager {
             label.to_string(),
             language,
             &executable,
-            spec.args,
+            args,
             workspace,
         ) {
             Ok(client) => Arc::new(client),
@@ -296,7 +358,7 @@ impl LspManager {
         {
             return client.status();
         }
-        if resolve_server_binary(workspace, language.spec().binary).is_none() {
+        if resolve_server_candidate(workspace, language).is_none() {
             LspStatus::not_installed(language)
         } else {
             LspStatus::stopped(language)
@@ -396,6 +458,25 @@ impl LspManager {
             return Ok(None);
         }
         Ok(client.hover(path, line, character))
+    }
+
+    pub fn definition(
+        &self,
+        workspace: Option<&Path>,
+        path: &Path,
+        line: u32,
+        character: u32,
+    ) -> Result<Option<LspLocation>> {
+        let Some(language) = LanguageServerKind::from_path(path) else {
+            return Ok(None);
+        };
+        let Some(client) = self.client(language) else {
+            return Ok(None);
+        };
+        if client.status().state != LspState::Running {
+            return Ok(None);
+        }
+        Ok(client.definition(workspace, path, line, character))
     }
 
     pub fn shutdown(&self) {
@@ -582,6 +663,10 @@ impl LspClient {
                     "hover": {
                         "dynamicRegistration": false,
                         "contentFormat": ["markdown", "plaintext"]
+                    },
+                    "definition": {
+                        "dynamicRegistration": false,
+                        "linkSupport": true
                     }
                 },
                 "workspace": {
@@ -708,6 +793,29 @@ impl LspClient {
             return None;
         }
         response.get("result").and_then(parse_hover)
+    }
+
+    fn definition(
+        &self,
+        workspace: Option<&Path>,
+        path: &Path,
+        line: u32,
+        character: u32,
+    ) -> Option<LspLocation> {
+        let uri = path_to_uri(path).ok()?;
+        let params = json!({
+            "textDocument": { "uri": uri },
+            "position": { "line": line, "character": character }
+        });
+        let response = self
+            .send_request("textDocument/definition", params, REQUEST_TIMEOUT)
+            .ok()?;
+        if response.get("error").is_some() {
+            return None;
+        }
+        response
+            .get("result")
+            .and_then(|result| parse_definition(result, workspace, path))
     }
 
     fn send_request(
@@ -1054,10 +1162,78 @@ fn parse_hover(result: &Value) -> Option<LspHover> {
     Some(LspHover { contents, range })
 }
 
+fn is_within_workspace(workspace: Option<&Path>, current_path: &Path, target: &Path) -> bool {
+    match workspace {
+        Some(root) => {
+            if let (Ok(canon_root), Ok(canon_target)) = (root.canonicalize(), target.canonicalize())
+            {
+                canon_target.starts_with(&canon_root)
+            } else {
+                target.starts_with(root)
+            }
+        }
+        None => target == current_path,
+    }
+}
+
+fn parse_location_entry(
+    entry: &Value,
+    workspace: Option<&Path>,
+    current_path: &Path,
+) -> Option<LspLocation> {
+    let uri = entry
+        .get("targetUri")
+        .or_else(|| entry.get("uri"))
+        .and_then(Value::as_str)?;
+    let range_val = entry
+        .get("targetSelectionRange")
+        .or_else(|| entry.get("targetRange"))
+        .or_else(|| entry.get("range"))?;
+    let range = parse_range(range_val)?;
+    let target_path = Url::parse(uri).ok()?.to_file_path().ok()?;
+    if !is_within_workspace(workspace, current_path, &target_path) {
+        return None;
+    }
+    Some(LspLocation {
+        path: target_path.to_string_lossy().into_owned(),
+        line: range.start.line.saturating_add(1),
+        column: range.start.character.saturating_add(1),
+    })
+}
+
+fn parse_definition(
+    result: &Value,
+    workspace: Option<&Path>,
+    current_path: &Path,
+) -> Option<LspLocation> {
+    if result.is_null() {
+        return None;
+    }
+    match result {
+        Value::Array(items) => items
+            .iter()
+            .find_map(|item| parse_location_entry(item, workspace, current_path)),
+        Value::Object(_) => parse_location_entry(result, workspace, current_path),
+        _ => None,
+    }
+}
+
 fn path_to_uri(path: &Path) -> Result<String> {
     Url::from_file_path(path)
         .map(|url| url.to_string())
         .map_err(|_| Error::Invalid)
+}
+
+pub fn resolve_server_candidate(
+    workspace: Option<&Path>,
+    language: LanguageServerKind,
+) -> Option<(PathBuf, &'static [&'static str])> {
+    for candidate in language.candidates() {
+        if let Some(path) = resolve_server_binary(workspace, candidate.binary) {
+            return Some((path, candidate.args));
+        }
+    }
+    None
 }
 
 pub fn resolve_server_binary(workspace: Option<&Path>, binary: &str) -> Option<PathBuf> {
