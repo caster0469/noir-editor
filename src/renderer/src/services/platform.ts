@@ -37,6 +37,8 @@ import type {
   Responses,
   Result,
   LanguageServerKind,
+  LspCompletionItem,
+  LspHover,
   LspRequest,
   LspResponse,
   LspStatus
@@ -489,6 +491,38 @@ export async function lspDidSave(
 export async function lspDidClose(path: string): Promise<Result<void>> {
   const result = await lspCall({ operation: 'didClose', path })
   return result.ok ? { ok: true, value: undefined } : result
+}
+
+export async function lspCompletion(
+  path: string,
+  line: number,
+  character: number
+): Promise<Result<LspCompletionItem[]>> {
+  const result = await lspCall({
+    operation: 'completion',
+    path,
+    line,
+    character
+  })
+  if (!result.ok) return result
+  if (result.value.type !== 'completion') return { ok: false, error: 'io' }
+  return { ok: true, value: result.value.value }
+}
+
+export async function lspHover(
+  path: string,
+  line: number,
+  character: number
+): Promise<Result<LspHover | null>> {
+  const result = await lspCall({
+    operation: 'hover',
+    path,
+    line,
+    character
+  })
+  if (!result.ok) return result
+  if (result.value.type !== 'hover') return { ok: false, error: 'io' }
+  return { ok: true, value: result.value.value }
 }
 
 export async function lspShutdown(): Promise<Result<void>> {

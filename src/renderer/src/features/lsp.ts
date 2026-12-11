@@ -1,17 +1,31 @@
+import {
+  autocompletion,
+  startCompletion,
+  type Completion,
+  type CompletionContext,
+  type CompletionResult
+} from '@codemirror/autocomplete'
 import type { Diagnostic } from '@codemirror/lint'
-import type { Text } from '@codemirror/state'
+import { Facet, type Extension, type Text } from '@codemirror/state'
+import { EditorView, hoverTooltip } from '@codemirror/view'
 import type {
   DiagnosticSeverity,
   LanguageServerKind,
   LspDiagnostic
 } from '../../../shared/ipc'
 import {
+  lspCompletion,
   lspDidChange,
   lspDidClose,
   lspDidOpen,
-  lspDidSave
+  lspDidSave,
+  lspHover
 } from '../services/platform'
 import { session, setSession } from '../stores/session'
+
+export const filePathFacet = Facet.define<string, string>({
+  combine: (values) => values[0] ?? ''
+})
 
 const CHANGE_DEBOUNCE_MS = 300
 
@@ -144,4 +158,229 @@ export function toCodeMirrorDiagnostics(
       source: item.source ?? undefined
     }
   })
+}
+
+function mapCompletionKind(kind: number | null): string | undefined {
+  switch (kind) {
+    case 1:
+    case 15:
+    case 17:
+    case 19:
+      return 'text'
+    case 2:
+      return 'method'
+    case 3:
+      return 'function'
+    case 4:
+    case 7:
+    case 22:
+      return 'class'
+    case 5:
+    case 10:
+      return 'property'
+    case 6:
+    case 18:
+      return 'variable'
+    case 8:
+      return 'interface'
+    case 9:
+      return 'namespace'
+    case 11:
+    case 12:
+    case 16:
+    case 21:
+      return 'constant'
+    case 13:
+    case 20:
+      return 'enum'
+    case 14:
+    case 24:
+      return 'keyword'
+    case 23:
+    case 25:
+      return 'type'
+    default:
+      return undefined
+  }
+}
+
+async function flushPendingChange(
+  path: string,
+  languageId: string,
+  text: string
+) {
+  if (!pendingChanges.has(path)) return
+  clearPendingChange(path)
+  await lspDidChange(path, languageId, text)
+}
+
+export async function lspCompletionSource(
+  context: CompletionContext
+): Promise<CompletionResult | null> {
+  const path = context.state.facet(filePathFacet)
+  if (!path) return null
+  const target = lspLanguageForPath(path)
+  if (!target) return null
+
+  const word = context.matchBefore(/[\w$]+/)
+  const afterDot = context.matchBefore(/\./)
+  if (!context.explicit && !word && !afterDot) return null
+
+  try {
+    await flushPendingChange(
+      path,
+      target.languageId,
+      context.state.doc.toString()
+    )
+    const lineInfo = context.state.doc.lineAt(context.pos)
+    const line = lineInfo.number - 1
+    const character = context.pos - lineInfo.from
+    const result = await lspCompletion(path, line, character)
+    if (!result.ok || result.value.length === 0) return null
+
+    const options: Completion[] = result.value.map((item) => ({
+      label: item.label,
+      type: mapCompletionKind(item.kind),
+      detail: item.detail ?? undefined,
+      info: item.documentation ?? undefined,
+      apply: item.insertText ?? item.label
+    }))
+
+    return {
+      from: word ? word.from : context.pos,
+      options,
+      validFor: /^[\w$]*$/
+    }
+  } catch {
+    return null
+  }
+}
+
+const dotTriggerCompletion = EditorView.updateListener.of((update) => {
+  if (!update.docChanged) return
+  if (!update.transactions.some((tr) => tr.isUserEvent('input.type'))) return
+  const path = update.state.facet(filePathFacet)
+  if (!path || !lspLanguageForPath(path)) return
+  const head = update.state.selection.main.head
+  if (head === 0) return
+  if (update.state.doc.sliceString(head - 1, head) === '.') {
+    queueMicrotask(() => {
+      startCompletion(update.view)
+    })
+  }
+})
+
+function appendHoverBlock(
+  container: HTMLElement,
+  text: string,
+  isCode: boolean
+) {
+  const trimmed = text.trim()
+  if (!trimmed) return
+  if (isCode) {
+    const pre = document.createElement('pre')
+    pre.className = 'cm-lsp-hover-code'
+    const code = document.createElement('code')
+    code.textContent = trimmed
+    pre.appendChild(code)
+    container.appendChild(pre)
+    return
+  }
+  const block = document.createElement('div')
+  block.className = 'cm-lsp-hover-doc'
+  block.textContent = trimmed
+  container.appendChild(block)
+}
+
+function renderHoverContents(container: HTMLElement, contents: string) {
+  const lines = contents.split(/\r?\n/)
+  let buffer: string[] = []
+  let inCode = false
+
+  for (const line of lines) {
+    if (line.trimStart().startsWith('```')) {
+      appendHoverBlock(container, buffer.join('\n'), inCode)
+      buffer = []
+      inCode = !inCode
+      continue
+    }
+    buffer.push(line)
+  }
+
+  appendHoverBlock(container, buffer.join('\n'), inCode)
+}
+
+const lspHoverTooltip = hoverTooltip(
+  async (view, pos) => {
+    const path = view.state.facet(filePathFacet)
+    if (!path) return null
+    const target = lspLanguageForPath(path)
+    if (!target) return null
+
+    try {
+      await flushPendingChange(
+        path,
+        target.languageId,
+        view.state.doc.toString()
+      )
+      const lineInfo = view.state.doc.lineAt(pos)
+      const line = lineInfo.number - 1
+      const character = pos - lineInfo.from
+      const result = await lspHover(path, line, character)
+      if (!result.ok || !result.value || !result.value.contents.trim()) {
+        return null
+      }
+
+      const hover = result.value
+      let from = pos
+      let to = pos
+      if (hover.range) {
+        from = positionToOffset(
+          view.state.doc,
+          hover.range.start.line,
+          hover.range.start.character
+        )
+        to = Math.max(
+          from,
+          positionToOffset(
+            view.state.doc,
+            hover.range.end.line,
+            hover.range.end.character
+          )
+        )
+      } else {
+        const word = view.state.wordAt(pos)
+        if (word) {
+          from = word.from
+          to = word.to
+        }
+      }
+
+      return {
+        pos: from,
+        end: to,
+        above: true,
+        create() {
+          const dom = document.createElement('div')
+          dom.className = 'cm-lsp-hover'
+          renderHoverContents(dom, hover.contents)
+          return { dom }
+        }
+      }
+    } catch {
+      return null
+    }
+  },
+  { hideOnChange: true }
+)
+
+export function lspEditorExtensions(): Extension {
+  return [
+    autocompletion({
+      override: [lspCompletionSource],
+      activateOnTyping: true
+    }),
+    dotTriggerCompletion,
+    lspHoverTooltip
+  ]
 }

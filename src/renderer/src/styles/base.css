@@ -2193,3 +2193,84 @@ svg {
   border-left: 3px solid var(--secondary);
 }
 
+.cm-tooltip.cm-tooltip-autocomplete {
+  background: var(--sidebar);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-family: var(--editor-font);
+  font-size: 12px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+.cm-tooltip-autocomplete > ul {
+  max-height: 220px;
+}
+.cm-tooltip-autocomplete > ul > li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  color: var(--text);
+}
+.cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: var(--editor-selection);
+  color: var(--text);
+}
+.cm-completionIcon {
+  color: var(--secondary);
+  opacity: 0.9;
+}
+.cm-completionMatchedText {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.cm-completionDetail {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--muted);
+  font-style: normal;
+  font-size: 11px;
+}
+.cm-tooltip.cm-completionInfo {
+  background: var(--surface);
+  color: var(--secondary);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 6px 8px;
+  font-size: 12px;
+  max-width: 340px;
+  white-space: pre-wrap;
+}
+
+.cm-lsp-hover {
+  max-width: 480px;
+  max-height: 280px;
+  overflow: auto;
+  padding: 6px 10px;
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cm-lsp-hover-code {
+  margin: 0;
+  padding: 4px 6px;
+  background: var(--sidebar);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font-family: var(--editor-font);
+  font-size: 11.5px;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.cm-lsp-hover-doc {
+  color: var(--secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+

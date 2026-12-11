@@ -1,4 +1,8 @@
-import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
+import {
+  closeBrackets,
+  closeBracketsKeymap,
+  completionKeymap
+} from '@codemirror/autocomplete'
 import {
   defaultKeymap,
   history,
@@ -33,6 +37,7 @@ import {
 import type { Document } from '../../../shared/ipc'
 import type { Preferences } from '../../../shared/settings'
 import { noirHighlighting, noirEditorTheme } from '../theme/editor'
+import { filePathFacet, lspEditorExtensions } from './lsp'
 
 export const preferencesCompartment = new Compartment()
 export const languageCompartment = new Compartment()
@@ -55,7 +60,9 @@ const shared = [
   highlightSelectionMatches(),
   rectangularSelection(),
   EditorState.allowMultipleSelections.of(true),
+  lspEditorExtensions(),
   keymap.of([
+    ...completionKeymap,
     indentWithTab,
     ...closeBracketsKeymap,
     ...defaultKeymap,
@@ -108,6 +115,7 @@ export function createEditorState(
     doc: document.text,
     extensions: [
       ...shared,
+      filePathFacet.of(document.path),
       listener,
       preferencesCompartment.of(editorPreferences(preferences)),
       languageCompartment.of(language),

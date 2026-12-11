@@ -508,6 +508,19 @@ export type LspDiagnosticsEvent = {
   diagnostics: LspDiagnostic[]
 }
 
+export type LspCompletionItem = {
+  label: string
+  kind: number | null
+  detail: string | null
+  documentation: string | null
+  insertText: string | null
+}
+
+export type LspHover = {
+  contents: string
+  range: LspRange | null
+}
+
 export type LspRequest =
   | { operation: 'ensure'; language: LanguageServerKind }
   | { operation: 'status'; language: LanguageServerKind }
@@ -515,10 +528,14 @@ export type LspRequest =
   | { operation: 'didChange'; path: string; languageId: string; text: string }
   | { operation: 'didSave'; path: string; text: string | null }
   | { operation: 'didClose'; path: string }
+  | { operation: 'completion'; path: string; line: number; character: number }
+  | { operation: 'hover'; path: string; line: number; character: number }
   | { operation: 'shutdown' }
 
 export type LspResponse =
   | { type: 'status'; value: LspStatus }
+  | { type: 'completion'; value: LspCompletionItem[] }
+  | { type: 'hover'; value: LspHover | null }
   | { type: 'ack' }
 
 
