@@ -11,23 +11,32 @@ import { execute, openRecent, run } from '../features/actions'
 import { locale } from '../locales'
 
 const beforeCloneActions = [
-  { key: 'openFile', icon: FileText, shortcut: 'O' },
-  { key: 'openFolder', icon: Folder, shortcut: '⇧ O' }
+  { key: 'openFile', icon: FileText, shift: false, keyLabel: 'O' },
+  { key: 'openFolder', icon: Folder, shift: true, keyLabel: 'O' }
 ] as const satisfies readonly {
   key: Command
   icon: typeof Folder
-  shortcut: string
+  shift: boolean
+  keyLabel: string
 }[]
 
 const afterCloneActions = [
-  { key: 'newWindow', icon: SquarePlus, shortcut: '⇧ N' }
+  { key: 'newWindow', icon: SquarePlus, shift: true, keyLabel: 'N' }
 ] as const satisfies readonly {
   key: Command
   icon: typeof Folder
-  shortcut: string
+  shift: boolean
+  keyLabel: string
 }[]
 
 export const isMac = /Mac/.test(navigator.userAgent)
+
+function formatShortcut(keyLabel: string, shift: boolean): string {
+  if (isMac) {
+    return shift ? `⌘ ⇧ ${keyLabel}` : `⌘ ${keyLabel}`
+  }
+  return shift ? `Ctrl+Shift+${keyLabel}` : `Ctrl+${keyLabel}`
+}
 
 export function Welcome({
   recent,
@@ -48,26 +57,22 @@ export function Welcome({
         </h1>
         <p className="tagline">{t('tagline')}</p>
         <div className="welcome-actions">
-          {beforeCloneActions.map(({ key, icon: Icon, shortcut }) => (
+          {beforeCloneActions.map(({ key, icon: Icon, shift, keyLabel }) => (
             <button key={key} onClick={() => void run(() => execute(key))}>
               <Icon size={16} />
               <span>{t(key)}</span>
-              <kbd>
-                {isMac ? '⌘' : 'Ctrl'} {shortcut}
-              </kbd>
+              <kbd>{formatShortcut(keyLabel, shift)}</kbd>
             </button>
           ))}
           <button type="button" onClick={onCloneRepo}>
             <Download size={16} />
             <span>{t('github.clone.action')}</span>
           </button>
-          {afterCloneActions.map(({ key, icon: Icon, shortcut }) => (
+          {afterCloneActions.map(({ key, icon: Icon, shift, keyLabel }) => (
             <button key={key} onClick={() => void run(() => execute(key))}>
               <Icon size={16} />
               <span>{t(key)}</span>
-              <kbd>
-                {isMac ? '⌘' : 'Ctrl'} {shortcut}
-              </kbd>
+              <kbd>{formatShortcut(keyLabel, shift)}</kbd>
             </button>
           ))}
         </div>

@@ -1,13 +1,36 @@
-import { useState } from 'react'
+import { X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import type { Preferences } from '../../../shared/settings'
 import { run, updateSettings } from '../features/actions'
 import { locale } from '../locales'
-import { setSession } from '../stores/session'
+import { IconButton } from './IconButton'
 
-export function Settings({ preferences }: { preferences: Preferences }) {
+export function Settings({
+  open,
+  preferences,
+  onClose
+}: {
+  open: boolean
+  preferences: Preferences
+  onClose: () => void
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
   const [current, setCurrent] = useState(preferences)
   const [saved, setSaved] = useState(false)
   const t = locale.t.bind(locale)
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    if (open && !dialog.open) {
+      setCurrent(preferences)
+      setSaved(false)
+      dialog.showModal()
+    } else if (!open && dialog.open) {
+      dialog.close()
+    }
+  }, [open, preferences])
+
   const patch = (properties: Partial<Preferences>) => {
     setCurrent((previous) => ({ ...previous, ...properties }))
     setSaved(false)
@@ -19,7 +42,26 @@ export function Settings({ preferences }: { preferences: Preferences }) {
     'showDotfiles'
   ] as const
   return (
-    <section className="settings-page" aria-label={t('settings')}>
+    <dialog
+      ref={dialogRef}
+      className="noir-dialog settings-dialog"
+      aria-labelledby="settings-dialog-title"
+      onCancel={(event) => {
+        event.preventDefault()
+        onClose()
+      }}
+      onClick={(event) => {
+        if (event.target === dialogRef.current) {
+          onClose()
+        }
+      }}
+    >
+      <div className="noir-dialog-header">
+        <h2 id="settings-dialog-title">{t('settings')}</h2>
+        <IconButton label={t('close')} onClick={onClose}>
+          <X size={15} />
+        </IconButton>
+      </div>
       <form
         onSubmit={(event) => {
           event.preventDefault()
@@ -34,7 +76,6 @@ export function Settings({ preferences }: { preferences: Preferences }) {
           })
         }}
       >
-        <h1>{t('settings')}</h1>
         <div className="settings-grid">
           <label>
             {t('theme')}
@@ -124,11 +165,7 @@ export function Settings({ preferences }: { preferences: Preferences }) {
         </div>
         <div className="form-actions">
           {saved && <span role="status">{t('settingsSaved')}</span>}
-          <button
-            type="button"
-            className="button"
-            onClick={() => setSession({ showSettings: false })}
-          >
+          <button type="button" className="button" onClick={onClose}>
             {t('close')}
           </button>
           <button type="submit" className="button button-primary">
@@ -136,6 +173,6 @@ export function Settings({ preferences }: { preferences: Preferences }) {
           </button>
         </div>
       </form>
-    </section>
+    </dialog>
   )
 }

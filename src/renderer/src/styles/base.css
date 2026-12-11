@@ -115,7 +115,8 @@ svg {
   width: 14px;
   height: 14px;
 }
-.explorer {
+.explorer,
+.run-manager {
   flex: 0 0 var(--sidebar-width);
   min-width: 0;
   border-right: 1px solid var(--border);
@@ -125,28 +126,36 @@ svg {
   overflow: hidden;
 }
 .explorer-heading,
+.run-heading,
 .project-heading {
   display: flex;
   align-items: center;
   padding: 0 12px;
   gap: 7px;
 }
-.explorer-heading {
+.explorer-heading,
+.run-heading {
   height: 48px;
   flex-shrink: 0;
   justify-content: space-between;
 }
 .explorer-heading h2,
+.run-heading h2,
 .recent h2 {
   font-size: 11px;
   font-weight: 620;
   letter-spacing: 0.09em;
   text-transform: uppercase;
   color: var(--secondary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .explorer-tools {
   display: flex;
-  gap: 1px;
+  flex-shrink: 0;
+  gap: 2px;
 }
 .project-heading {
   min-height: 34px;
@@ -206,9 +215,14 @@ svg {
 .explorer-empty {
   padding: 14px 12px;
   color: var(--secondary);
+  font-size: 12px;
 }
 .explorer-empty p {
   margin-bottom: 9px;
+}
+.explorer-empty .button {
+  min-height: 28px;
+  font-size: 12px;
 }
 .main-pane {
   min-width: 0;
@@ -537,19 +551,40 @@ svg {
   background: var(--background);
   color: var(--text);
 }
-.settings-page {
+.noir-dialog {
+  margin: auto;
+  width: min(480px, 92vw);
+  max-height: 90vh;
   overflow: auto;
-  flex: 1;
-  padding: 26px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--sidebar);
+  color: var(--text);
 }
-.settings-page form {
-  max-width: 450px;
-  margin-inline: auto;
+.noir-dialog::backdrop {
+  background: var(--dialog-backdrop);
 }
-.settings-page h1 {
-  font-size: 25px;
-  font-weight: 580;
-  margin-bottom: 19px;
+.noir-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.noir-dialog-header h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.noir-dialog button:focus-visible,
+.noir-dialog input:focus-visible,
+.noir-dialog select:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.settings-dialog form {
+  display: grid;
 }
 .settings-grid {
   display: grid;
@@ -670,17 +705,14 @@ svg {
   color: var(--secondary);
 }
 
-.run-manager {
-  flex: 0 1 var(--sidebar-width);
-  min-width: 0;
+.run-body {
+  flex: 1;
+  min-height: 0;
   overflow: auto;
   overflow-wrap: anywhere;
-  border-right: 1px solid var(--border);
-  background: var(--sidebar);
   padding: 0 12px 12px;
 }
 
-.run-heading,
 .run-output .run-controls,
 .bottom-views {
   display: flex;
@@ -689,29 +721,38 @@ svg {
   gap: 4px;
 }
 
-.run-heading {
-  min-height: 48px;
-  justify-content: space-between;
-}
-
-.run-manager h2,
 .run-manager h3 {
+  font-size: 11px;
   font-weight: 620;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--secondary);
+  margin: 10px 0 6px;
 }
 
 .run-manager dl {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 4px 8px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  margin-block: 8px;
 }
 
-.run-manager dt,
-.run-manager p,
-.run-output .run-controls span {
+.run-manager dt {
+  font-size: 11px;
   color: var(--secondary);
 }
 
-.run-manager dl,
+.run-manager dd {
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+
+.run-manager p,
+.run-output .run-controls span {
+  color: var(--secondary);
+  font-size: 12px;
+}
+
 .run-manager ul,
 .run-manager p,
 .run-command {
@@ -724,7 +765,8 @@ svg {
   justify-content: space-between;
   gap: 6px;
   min-width: 0;
-  margin-block: 3px;
+  margin-block: 4px;
+  font-size: 12px;
 }
 
 .run-tool-info {
@@ -734,12 +776,13 @@ svg {
 
 .run-tool-install {
   flex: none;
-  padding: 2px 6px;
+  height: 24px;
+  padding: 0 8px;
   border: 1px solid var(--control);
   border-radius: 3px;
   background: var(--surface);
   color: var(--text);
-  font-size: 0.85em;
+  font-size: 11px;
   white-space: nowrap;
 }
 
@@ -758,29 +801,33 @@ svg {
   margin-block: 8px;
   padding: 8px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: 3px;
   background: var(--surface);
 }
 
 .run-deps-notice p {
   margin: 0;
-  font-size: 0.9em;
+  font-size: 12px;
 }
 
 .run-command {
   display: grid;
   gap: 4px;
+  font-size: 12px;
+  color: var(--secondary);
 }
 
 .run-command select,
 .run-output .run-controls button {
   min-width: 0;
   max-width: 100%;
-  padding: 3px 6px;
+  height: 28px;
+  padding: 0 8px;
   border: 1px solid var(--control);
   border-radius: 3px;
   background: var(--surface);
   color: var(--text);
+  font-size: 12px;
 }
 
 .run-output .run-controls button:disabled {
@@ -822,11 +869,13 @@ svg {
   gap: 6px;
   min-width: 0;
   max-width: 100%;
-  padding: 5px 8px;
+  min-height: 28px;
+  padding: 4px 8px;
   border: 1px solid var(--control);
   border-radius: 3px;
   background: var(--surface);
   color: var(--text);
+  font-size: 12px;
 }
 
 .run-control-primary,
@@ -855,16 +904,18 @@ svg {
 .run-control-tasks button,
 .run-preview-secondary button {
   gap: 5px;
-  padding: 4px 6px;
+  padding: 0 6px;
+  height: 28px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .run-control-secondary button svg,
-.run-control-tasks button svg {
-  width: 13px;
-  height: 13px;
+.run-control-tasks button svg,
+.run-preview-secondary button svg {
+  width: 14px;
+  height: 14px;
 }
 
 .run-control-secondary button span,
@@ -970,34 +1021,6 @@ svg {
   font-family: var(--editor-font);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-.github-dialog {
-  margin: auto;
-  width: min(400px, 92vw);
-  padding: 18px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--sidebar);
-  color: var(--text);
-}
-
-.github-dialog::backdrop {
-  background: var(--dialog-backdrop);
-}
-
-.github-dialog-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 14px;
-}
-
-.github-dialog-header h2 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
 }
 
 .github-muted {
@@ -1143,10 +1166,6 @@ svg {
   color: var(--text);
 }
 
-.github-clone-dialog {
-  width: min(460px, 92vw);
-}
-
 .github-dialog-header-actions {
   display: flex;
   align-items: center;
@@ -1173,12 +1192,21 @@ svg {
   border-color: var(--secondary);
 }
 
+.github-clone-search:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
 .github-clone-search input {
   flex: 1;
   min-width: 0;
   border: none;
   background: transparent;
   color: var(--text);
+  outline: none;
+}
+
+.github-clone-search input:focus-visible {
   outline: none;
 }
 
@@ -1211,7 +1239,8 @@ svg {
   color: var(--text);
 }
 
-.github-repo-item:hover {
+.github-repo-item:hover,
+.github-repo-item:focus-visible {
   background: var(--hover);
 }
 
@@ -1365,6 +1394,11 @@ svg {
   padding: 5px 8px;
   font-size: 12px;
   line-height: 1.4;
+}
+
+.sc-input {
+  height: 28px;
+  padding: 0 8px;
 }
 
 .sc-textarea {
@@ -1536,8 +1570,7 @@ svg {
 }
 
 .sc-tabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  display: flex;
   gap: 4px;
   padding: 0 10px 8px;
   border-bottom: 1px solid var(--border);
@@ -1545,7 +1578,9 @@ svg {
 }
 
 .sc-tab {
-  height: 26px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
   border: 1px solid var(--control);
   border-radius: 3px;
   background: transparent;
@@ -1629,10 +1664,12 @@ svg {
 }
 
 .sc-pr-base-select {
+  flex: 1;
+  min-width: 0;
   border: 1px solid var(--control);
   border-radius: 3px;
   background: var(--surface);
-  height: 24px;
+  height: 28px;
   padding: 0 6px;
 }
 
@@ -1715,20 +1752,6 @@ svg {
   white-space: nowrap;
 }
 
-.quick-open-dialog {
-  margin: 12vh auto auto;
-  width: min(560px, 92vw);
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--sidebar);
-  color: var(--text);
-}
-
-.quick-open-dialog::backdrop {
-  background: var(--dialog-backdrop);
-}
-
 .quick-open-search {
   display: flex;
   align-items: center;
@@ -1744,12 +1767,21 @@ svg {
   border-color: var(--secondary);
 }
 
+.quick-open-search:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
 .quick-open-search input {
   flex: 1;
   min-width: 0;
   border: none;
   background: transparent;
   color: var(--text);
+  outline: none;
+}
+
+.quick-open-search input:focus-visible {
   outline: none;
 }
 
@@ -1789,6 +1821,7 @@ svg {
 }
 
 .quick-open-item:hover,
+.quick-open-item:focus-visible,
 .quick-open-item.is-selected {
   background: var(--hover);
 }
@@ -1837,7 +1870,7 @@ svg {
   min-width: 0;
   height: 28px;
   padding: 0 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control);
   border-radius: 3px;
   background: var(--background);
   color: var(--text);
@@ -1853,9 +1886,9 @@ svg {
   height: 28px;
   min-width: 28px;
   padding: 0 6px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control);
   border-radius: 3px;
-  background: var(--background);
+  background: var(--surface);
   color: var(--secondary);
   font-size: 11px;
   font-weight: 600;
@@ -1869,8 +1902,8 @@ svg {
 }
 
 .search-case-toggle[aria-pressed='true'] {
-  background: var(--surface);
-  border-color: var(--text);
+  background: var(--selected);
+  border-color: var(--secondary);
   color: var(--text);
 }
 
@@ -1973,7 +2006,7 @@ svg {
   flex-shrink: 0;
   min-width: 24px;
   text-align: right;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--editor-font);
   font-size: 11px;
   color: var(--secondary);
 }

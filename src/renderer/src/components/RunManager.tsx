@@ -399,27 +399,34 @@ export default function RunManager({
         <aside className="run-manager" aria-label={t('runner.title')}>
           <header className="run-heading">
             <h2>{t('runner.title')}</h2>
-            <IconButton
-              label={t('runner.refresh')}
-              disabled={!project || pending}
-              onClick={() => {
-                setInspection(undefined)
-                setInspectionError(undefined)
-                refreshPending.current = true
-                setRefresh((value) => value + 1)
-              }}
-            >
-              <RefreshCw />
-            </IconButton>
+            <div className="explorer-tools">
+              <IconButton
+                label={t('runner.refresh')}
+                disabled={!project || pending}
+                onClick={() => {
+                  setInspection(undefined)
+                  setInspectionError(undefined)
+                  refreshPending.current = true
+                  setRefresh((value) => value + 1)
+                }}
+              >
+                <RefreshCw />
+              </IconButton>
+            </div>
           </header>
-          {!project && <p>{t('runner.openProject')}</p>}
-          {project && !inspection && !inspectionError && (
-            <p role="status">{t('runner.detecting')}</p>
-          )}
-          {inspectionError && (
-            <p role="alert">{t(`error.${inspectionError}`)}</p>
-          )}
-          {inspection && (
+          {!project ? (
+            <div className="explorer-empty">
+              <p>{t('runner.openProject')}</p>
+            </div>
+          ) : (
+            <div className="run-body">
+              {!inspection && !inspectionError && (
+                <p role="status">{t('runner.detecting')}</p>
+              )}
+              {inspectionError && (
+                <p role="alert">{t(`error.${inspectionError}`)}</p>
+              )}
+              {inspection && (
             <>
               <dl>
                 <dt>{t('runner.projectType')}</dt>
@@ -668,39 +675,41 @@ export default function RunManager({
                   </div>
                 )}
               </div>
-              <div className="run-preview-test">
-                <button
-                  type="button"
-                  disabled={pending || status.state !== 'running'}
-                  onClick={() =>
-                    void preview({
-                      operation: 'showEmbedded',
-                      id: status.id,
-                      url: currentUrl,
-                      width: 33
-                    })
-                  }
-                >
-                  {t('runner.showEmbeddedPreview')}
-                </button>
-                {embeddedRequested &&
-                  previewToken !== null &&
-                  previewVisible && (
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={() =>
-                        void preview({
-                          operation: 'resize',
-                          token: previewToken,
-                          width: 45
-                        })
-                      }
-                    >
-                      {t('runner.resizeEmbeddedPreview')}
-                    </button>
-                  )}
-              </div>
+              {import.meta.env.DEV && (
+                <div className="run-preview-test">
+                  <button
+                    type="button"
+                    disabled={pending || status.state !== 'running'}
+                    onClick={() =>
+                      void preview({
+                        operation: 'showEmbedded',
+                        id: status.id,
+                        url: currentUrl,
+                        width: 33
+                      })
+                    }
+                  >
+                    {t('runner.showEmbeddedPreview')}
+                  </button>
+                  {embeddedRequested &&
+                    previewToken !== null &&
+                    previewVisible && (
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() =>
+                          void preview({
+                            operation: 'resize',
+                            token: previewToken,
+                            width: 45
+                          })
+                        }
+                      >
+                        {t('runner.resizeEmbeddedPreview')}
+                      </button>
+                    )}
+                </div>
+              )}
               {externalPreview && status.state === 'running' && (
                 <p role="status">{t('runner.externalPreview')}</p>
               )}
@@ -729,6 +738,8 @@ export default function RunManager({
             <dt>{t('runner.exitCode')}</dt>
             <dd>{status?.exitCode ?? '—'}</dd>
           </dl>
+            </div>
+          )}
         </aside>
       )}
       {outputHost &&

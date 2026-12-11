@@ -391,7 +391,7 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
             className="sc-button-secondary sc-empty-action"
             onClick={onCloneRepo}
           >
-            <Download size={13} />
+            <Download size={14} />
             <span>{t('github.clone.action')}</span>
           </button>
         </div>
@@ -454,7 +454,7 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
                         aria-expanded={creatingPr}
                         onClick={() => setCreatingPr((prev) => !prev)}
                       >
-                        <GitPullRequest size={13} aria-hidden="true" />
+                        <GitPullRequest size={14} aria-hidden="true" />
                         <span>{t('git.pr.create')}</span>
                       </button>
                     </div>
