@@ -13,6 +13,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "github_repos",
             "github_clone",
             "git",
+            "lsp",
         ]),
     ))?;
     Ok(())

@@ -1,19 +1,39 @@
-import { Circle, CircleAlert, CircleCheck, Folder } from 'lucide-react'
+import {
+  AlertTriangle,
+  Circle,
+  CircleAlert,
+  CircleCheck,
+  CircleX,
+  Folder
+} from 'lucide-react'
 import { useMemo } from 'react'
 import type { Tab } from '../stores/tabs'
 import { run, updateSettings } from '../features/actions'
 import { languageOf } from '../features/languages'
 import { locale } from '../locales'
-import { useSession } from '../stores/session'
+import { toggleProblems, useSession } from '../stores/session'
 
 export function StatusBar() {
   const project = useSession((state) => state.project)
   const tab = useSession((state) =>
     state.tabs.find((tab) => tab.id === state.active)
   )
+  const diagnostics = useSession((state) => state.diagnostics)
+  const problemsVisible = useSession((state) => state.problemsVisible)
   const { line, column } = useSession((state) => state.cursor)
   const { tabSize, wrap } = useSession((state) => state.settings.preferences)
   const t = locale.t.bind(locale)
+  const counts = useMemo(() => {
+    let errors = 0
+    let warnings = 0
+    for (const list of Object.values(diagnostics)) {
+      for (const item of list) {
+        if (item.severity === 'error') errors++
+        else if (item.severity === 'warning') warnings++
+      }
+    }
+    return { errors, warnings }
+  }, [diagnostics])
   const eol = useMemo(() => displayedEnding(tab), [tab])
   const label =
     eol === 'none'
@@ -30,6 +50,18 @@ export function StatusBar() {
             {project.name}
           </span>
         )}
+        <button
+          type="button"
+          className="status-problems"
+          aria-pressed={problemsVisible}
+          title={t('problems.title')}
+          onClick={toggleProblems}
+        >
+          <CircleX size={12} />
+          <span>{counts.errors}</span>
+          <AlertTriangle size={12} />
+          <span>{counts.warnings}</span>
+        </button>
         {tab && (
           <span className={tab.status ? 'status-warning' : ''}>
             {tab.status ? (

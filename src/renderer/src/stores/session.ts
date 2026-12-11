@@ -1,5 +1,12 @@
 import { create } from 'zustand'
-import type { Entry, ErrorCode, Project } from '../../../shared/ipc'
+import type {
+  Entry,
+  ErrorCode,
+  LanguageServerKind,
+  LspDiagnostic,
+  LspStatus,
+  Project
+} from '../../../shared/ipc'
 import { defaultSettings } from '../../../shared/constants'
 import type { Settings } from '../../../shared/settings'
 import type { Tab } from './tabs'
@@ -20,6 +27,9 @@ interface Session {
   searchFocusTick: number
   terminalPanel: 'unopened' | 'visible' | 'hidden'
   outputVisible: boolean
+  problemsVisible: boolean
+  diagnostics: Record<string, LspDiagnostic[]>
+  lspStatus: Partial<Record<LanguageServerKind, LspStatus>>
   showSettings: boolean
   showQuickOpen: boolean
   error?: ErrorCode
@@ -39,6 +49,9 @@ export const useSession = create<Session>(() => ({
   searchFocusTick: 0,
   terminalPanel: 'unopened',
   outputVisible: false,
+  problemsVisible: false,
+  diagnostics: {},
+  lspStatus: {},
   showSettings: false,
   showQuickOpen: false
 }))
@@ -49,7 +62,24 @@ export const setSession = useSession.setState
 export function toggleTerminal() {
   setSession(({ terminalPanel }) => ({
     terminalPanel: terminalPanel === 'visible' ? 'hidden' : 'visible',
-    outputVisible: false
+    outputVisible: false,
+    problemsVisible: false
+  }))
+}
+
+export function showProblems() {
+  setSession((state) => ({
+    problemsVisible: true,
+    outputVisible: false,
+    terminalPanel: state.terminalPanel === 'unopened' ? 'unopened' : 'hidden'
+  }))
+}
+
+export function toggleProblems() {
+  setSession((state) => ({
+    problemsVisible: !state.problemsVisible,
+    outputVisible: false,
+    terminalPanel: state.terminalPanel === 'unopened' ? 'unopened' : 'hidden'
   }))
 }
 

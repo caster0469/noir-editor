@@ -1,0 +1,929 @@
+use crate::{
+    desktop::windows::{self, Notification},
+    error::{Error, Result},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    env,
+    io::{BufRead, BufReader, BufWriter, Write},
+    path::{Path, PathBuf},
+    process::{Child, ChildStdin, Command, Stdio},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicI64, Ordering},
+        mpsc,
+    },
+    thread::{self, JoinHandle},
+    time::Duration,
+};
+use tauri::AppHandle;
+use url::Url;
+
+const MAX_CONTENT_LENGTH: usize = 32 * 1024 * 1024;
+const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(10);
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_millis(1200);
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, Hash, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum LanguageServerKind {
+    TypeScript,
+}
+
+pub struct LanguageServerSpec {
+    pub binary: &'static str,
+    pub args: &'static [&'static str],
+}
+
+impl LanguageServerKind {
+    pub fn spec(self) -> LanguageServerSpec {
+        match self {
+            Self::TypeScript => LanguageServerSpec {
+                binary: "typescript-language-server",
+                args: &["--stdio"],
+            },
+        }
+    }
+
+    pub fn from_path(path: &Path) -> Option<Self> {
+        let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+        match ext.as_str() {
+            "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" => Some(Self::TypeScript),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum LspState {
+    NotInstalled,
+    Starting,
+    Running,
+    Stopped,
+    Error,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LspStatus {
+    pub language: LanguageServerKind,
+    pub state: LspState,
+    pub executable: Option<String>,
+    pub message: Option<String>,
+}
+
+impl LspStatus {
+    fn not_installed(language: LanguageServerKind) -> Self {
+        Self {
+            language,
+            state: LspState::NotInstalled,
+            executable: None,
+            message: None,
+        }
+    }
+
+    fn stopped(language: LanguageServerKind) -> Self {
+        Self {
+            language,
+            state: LspState::Stopped,
+            executable: None,
+            message: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LspPosition {
+    pub line: u32,
+    pub character: u32,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LspRange {
+    pub start: LspPosition,
+    pub end: LspPosition,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum DiagnosticSeverity {
+    Error,
+    Warning,
+    Information,
+    Hint,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LspDiagnostic {
+    pub range: LspRange,
+    pub severity: DiagnosticSeverity,
+    pub message: String,
+    pub source: Option<String>,
+    pub code: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LspDiagnosticsEvent {
+    pub language: LanguageServerKind,
+    pub path: String,
+    pub diagnostics: Vec<LspDiagnostic>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "operation", rename_all = "camelCase", deny_unknown_fields)]
+pub enum LspRequest {
+    Ensure {
+        language: LanguageServerKind,
+    },
+    Status {
+        language: LanguageServerKind,
+    },
+    #[serde(rename_all = "camelCase")]
+    DidOpen {
+        path: PathBuf,
+        language_id: String,
+        text: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    DidChange {
+        path: PathBuf,
+        language_id: String,
+        text: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    DidSave {
+        path: PathBuf,
+        text: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    DidClose {
+        path: PathBuf,
+    },
+    Shutdown,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "type", content = "value", rename_all = "camelCase")]
+pub enum LspResponse {
+    Status(LspStatus),
+    Ack,
+}
+
+#[derive(Default)]
+pub struct LspManager {
+    servers: Mutex<HashMap<LanguageServerKind, Arc<LspClient>>>,
+    workspace: Mutex<Option<PathBuf>>,
+}
+
+impl LspManager {
+    pub fn ensure(
+        &self,
+        app: &AppHandle,
+        label: &str,
+        workspace: Option<&Path>,
+        language: LanguageServerKind,
+    ) -> LspStatus {
+        let next_workspace = workspace.map(Path::to_path_buf);
+        let workspace_changed = {
+            let mut current = self.workspace.lock().unwrap_or_else(|p| p.into_inner());
+            if *current != next_workspace {
+                *current = next_workspace.clone();
+                true
+            } else {
+                false
+            }
+        };
+        if workspace_changed {
+            self.shutdown();
+        }
+
+        if let Some(existing) = self
+            .servers
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&language)
+            .cloned()
+        {
+            let status = existing.status();
+            if matches!(status.state, LspState::Running | LspState::Starting) {
+                return status;
+            }
+        }
+
+        let spec = language.spec();
+        let Some(executable) = resolve_server_binary(workspace, spec.binary) else {
+            let status = LspStatus::not_installed(language);
+            let _ = windows::emit(app, label, Notification::LspStatus(status.clone()));
+            return status;
+        };
+
+        let client = match LspClient::start(
+            app.clone(),
+            label.to_string(),
+            language,
+            &executable,
+            spec.args,
+            workspace,
+        ) {
+            Ok(client) => Arc::new(client),
+            Err(message) => {
+                let status = LspStatus {
+                    language,
+                    state: LspState::Error,
+                    executable: Some(executable.to_string_lossy().into_owned()),
+                    message: Some(message),
+                };
+                let _ = windows::emit(app, label, Notification::LspStatus(status.clone()));
+                return status;
+            }
+        };
+
+        let status = client.status();
+        self.servers
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(language, client);
+        let _ = windows::emit(app, label, Notification::LspStatus(status.clone()));
+        status
+    }
+
+    pub fn status(&self, workspace: Option<&Path>, language: LanguageServerKind) -> LspStatus {
+        if let Some(client) = self
+            .servers
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&language)
+            .cloned()
+        {
+            return client.status();
+        }
+        if resolve_server_binary(workspace, language.spec().binary).is_none() {
+            LspStatus::not_installed(language)
+        } else {
+            LspStatus::stopped(language)
+        }
+    }
+
+    pub fn did_open(
+        &self,
+        app: &AppHandle,
+        label: &str,
+        workspace: Option<&Path>,
+        path: &Path,
+        language_id: &str,
+        text: &str,
+    ) -> Result<()> {
+        let Some(language) = LanguageServerKind::from_path(path) else {
+            return Ok(());
+        };
+        let status = self.ensure(app, label, workspace, language);
+        if status.state != LspState::Running {
+            return Ok(());
+        }
+        if let Some(client) = self.client(language) {
+            client.did_open(path, language_id, text)?;
+        }
+        Ok(())
+    }
+
+    pub fn did_change(
+        &self,
+        app: &AppHandle,
+        label: &str,
+        workspace: Option<&Path>,
+        path: &Path,
+        language_id: &str,
+        text: &str,
+    ) -> Result<()> {
+        let Some(language) = LanguageServerKind::from_path(path) else {
+            return Ok(());
+        };
+        let status = self.ensure(app, label, workspace, language);
+        if status.state != LspState::Running {
+            return Ok(());
+        }
+        if let Some(client) = self.client(language) {
+            client.did_change(path, language_id, text)?;
+        }
+        Ok(())
+    }
+
+    pub fn did_save(&self, path: &Path, text: Option<&str>) -> Result<()> {
+        let Some(language) = LanguageServerKind::from_path(path) else {
+            return Ok(());
+        };
+        if let Some(client) = self.client(language) {
+            client.did_save(path, text)?;
+        }
+        Ok(())
+    }
+
+    pub fn did_close(&self, path: &Path) -> Result<()> {
+        let Some(language) = LanguageServerKind::from_path(path) else {
+            return Ok(());
+        };
+        if let Some(client) = self.client(language) {
+            client.did_close(path)?;
+        }
+        Ok(())
+    }
+
+    pub fn shutdown(&self) {
+        let clients: Vec<Arc<LspClient>> = {
+            let mut map = self.servers.lock().unwrap_or_else(|p| p.into_inner());
+            map.drain().map(|(_, client)| client).collect()
+        };
+        for client in clients {
+            client.shutdown();
+        }
+    }
+
+    fn client(&self, language: LanguageServerKind) -> Option<Arc<LspClient>> {
+        self.servers
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&language)
+            .cloned()
+    }
+}
+
+struct LspClient {
+    language: LanguageServerKind,
+    child: Mutex<Option<Child>>,
+    writer: Arc<Mutex<Option<BufWriter<ChildStdin>>>>,
+    next_id: AtomicI64,
+    pending: Arc<Mutex<HashMap<i64, mpsc::Sender<Value>>>>,
+    documents: Mutex<HashMap<String, i32>>,
+    status: Arc<Mutex<LspStatus>>,
+    reader_thread: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl LspClient {
+    fn start(
+        app: AppHandle,
+        label: String,
+        language: LanguageServerKind,
+        executable: &Path,
+        args: &[&str],
+        workspace: Option<&Path>,
+    ) -> std::result::Result<Self, String> {
+        let mut command = Command::new(executable);
+        command
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        if let Some(root) = workspace {
+            command.current_dir(root);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+
+        let mut child = command
+            .spawn()
+            .map_err(|error| format!("Failed to start language server: {error}"))?;
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| "Failed to open language server stdin".to_string())?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| "Failed to open language server stdout".to_string())?;
+
+        let writer = Arc::new(Mutex::new(Some(BufWriter::new(stdin))));
+        let pending: Arc<Mutex<HashMap<i64, mpsc::Sender<Value>>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+        let status = Arc::new(Mutex::new(LspStatus {
+            language,
+            state: LspState::Starting,
+            executable: Some(executable.to_string_lossy().into_owned()),
+            message: None,
+        }));
+
+        let reader_writer = Arc::clone(&writer);
+        let reader_pending = Arc::clone(&pending);
+        let reader_status = Arc::clone(&status);
+        let reader_app = app.clone();
+        let reader_label = label.clone();
+
+        let reader_thread = thread::Builder::new()
+            .name(format!("noir-lsp-{language:?}"))
+            .spawn(move || {
+                let mut reader = BufReader::new(stdout);
+                loop {
+                    match read_message(&mut reader) {
+                        Ok(Some(message)) => handle_incoming_message(
+                            &reader_app,
+                            &reader_label,
+                            language,
+                            &reader_writer,
+                            &reader_pending,
+                            message,
+                        ),
+                        Ok(None) => break,
+                        Err(error) => {
+                            tracing::warn!(%error, "LSP reader stopped");
+                            break;
+                        }
+                    }
+                }
+                let mut guard = reader_status.lock().unwrap_or_else(|p| p.into_inner());
+                if guard.state != LspState::Stopped {
+                    guard.state = LspState::Stopped;
+                    let _ = windows::emit(
+                        &reader_app,
+                        &reader_label,
+                        Notification::LspStatus(guard.clone()),
+                    );
+                }
+            })
+            .map_err(|error| format!("Failed to spawn LSP reader thread: {error}"))?;
+
+        let client = Self {
+            language,
+            child: Mutex::new(Some(child)),
+            writer,
+            next_id: AtomicI64::new(1),
+            pending,
+            documents: Mutex::new(HashMap::new()),
+            status,
+            reader_thread: Mutex::new(Some(reader_thread)),
+        };
+
+        if let Err(error) = client.initialize(workspace) {
+            client.shutdown();
+            return Err(error);
+        }
+
+        {
+            let mut guard = client.status.lock().unwrap_or_else(|p| p.into_inner());
+            guard.state = LspState::Running;
+            guard.message = None;
+        }
+
+        Ok(client)
+    }
+
+    fn status(&self) -> LspStatus {
+        self.status.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    fn initialize(&self, workspace: Option<&Path>) -> std::result::Result<(), String> {
+        let root_uri = workspace
+            .and_then(|root| Url::from_file_path(root).ok())
+            .map(|url| url.to_string());
+        let workspace_folders = workspace.and_then(|root| {
+            let uri = Url::from_file_path(root).ok()?.to_string();
+            let name = root
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("workspace");
+            Some(json!([{ "uri": uri, "name": name }]))
+        });
+
+        let params = json!({
+            "processId": std::process::id(),
+            "rootUri": root_uri,
+            "workspaceFolders": workspace_folders,
+            "capabilities": {
+                "textDocument": {
+                    "synchronization": {
+                        "dynamicRegistration": false,
+                        "willSave": false,
+                        "willSaveWaitUntil": false,
+                        "didSave": true
+                    },
+                    "publishDiagnostics": {
+                        "relatedInformation": false,
+                        "versionSupport": false
+                    }
+                },
+                "workspace": {
+                    "workspaceFolders": true
+                }
+            }
+        });
+
+        let response = self.send_request("initialize", params, INITIALIZE_TIMEOUT)?;
+        if let Some(error) = response.get("error") {
+            return Err(format!("LSP initialize error: {error}"));
+        }
+        self.send_notification("initialized", json!({}))
+            .map_err(|_| "Failed to send initialized notification".to_string())?;
+        Ok(())
+    }
+
+    fn did_open(&self, path: &Path, language_id: &str, text: &str) -> Result<()> {
+        let uri = path_to_uri(path)?;
+        let version = {
+            let mut docs = self.documents.lock().unwrap_or_else(|p| p.into_inner());
+            let version = docs.get(&uri).copied().unwrap_or(0) + 1;
+            docs.insert(uri.clone(), version);
+            version
+        };
+        self.send_notification(
+            "textDocument/didOpen",
+            json!({
+                "textDocument": {
+                    "uri": uri,
+                    "languageId": language_id,
+                    "version": version,
+                    "text": text
+                }
+            }),
+        )
+    }
+
+    fn did_change(&self, path: &Path, language_id: &str, text: &str) -> Result<()> {
+        let uri = path_to_uri(path)?;
+        let next_version = {
+            let mut docs = self.documents.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(current) = docs.get_mut(&uri) {
+                *current += 1;
+                Some(*current)
+            } else {
+                None
+            }
+        };
+        let Some(version) = next_version else {
+            return self.did_open(path, language_id, text);
+        };
+        self.send_notification(
+            "textDocument/didChange",
+            json!({
+                "textDocument": {
+                    "uri": uri,
+                    "version": version
+                },
+                "contentChanges": [{ "text": text }]
+            }),
+        )
+    }
+
+    fn did_save(&self, path: &Path, text: Option<&str>) -> Result<()> {
+        let uri = path_to_uri(path)?;
+        let params = match text {
+            Some(content) => json!({
+                "textDocument": { "uri": uri },
+                "text": content
+            }),
+            None => json!({
+                "textDocument": { "uri": uri }
+            }),
+        };
+        self.send_notification("textDocument/didSave", params)
+    }
+
+    fn did_close(&self, path: &Path) -> Result<()> {
+        let uri = path_to_uri(path)?;
+        self.documents
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&uri);
+        self.send_notification(
+            "textDocument/didClose",
+            json!({
+                "textDocument": { "uri": uri }
+            }),
+        )
+    }
+
+    fn send_request(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> std::result::Result<Value, String> {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = mpsc::channel();
+        self.pending
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(id, tx);
+
+        let payload = json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": method,
+            "params": params
+        });
+
+        if let Err(error) = self.write_raw(&payload) {
+            self.pending
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .remove(&id);
+            return Err(format!("Failed to write LSP request {method}: {error}"));
+        }
+
+        match rx.recv_timeout(timeout) {
+            Ok(response) => Ok(response),
+            Err(_) => {
+                self.pending
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .remove(&id);
+                Err(format!("LSP request {method} timed out"))
+            }
+        }
+    }
+
+    fn send_notification(&self, method: &str, params: Value) -> Result<()> {
+        let payload = json!({
+            "jsonrpc": "2.0",
+            "method": method,
+            "params": params
+        });
+        self.write_raw(&payload).map_err(|_| Error::Io)
+    }
+
+    fn write_raw(&self, payload: &Value) -> std::io::Result<()> {
+        let mut guard = self.writer.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(writer) = guard.as_mut() else {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "LSP stdin closed",
+            ));
+        };
+        write_message(writer, payload)
+    }
+
+    fn shutdown(&self) {
+        {
+            let mut status = self.status.lock().unwrap_or_else(|p| p.into_inner());
+            if status.state == LspState::Stopped {
+                return;
+            }
+            status.state = LspState::Stopped;
+        }
+
+        let _ = self.send_request("shutdown", Value::Null, SHUTDOWN_TIMEOUT);
+        let _ = self.send_notification("exit", Value::Null);
+
+        if let Ok(mut guard) = self.writer.lock() {
+            *guard = None;
+        }
+
+        if let Ok(mut child_guard) = self.child.lock()
+            && let Some(mut child) = child_guard.take()
+        {
+            for _ in 0..10 {
+                if let Ok(Some(_)) = child.try_wait() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(30));
+            }
+            if let Ok(None) = child.try_wait() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+
+        if let Ok(mut handle_guard) = self.reader_thread.lock()
+            && let Some(handle) = handle_guard.take()
+        {
+            let _ = handle.join();
+        }
+
+        self.documents
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clear();
+        self.pending
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clear();
+        let _ = self.language;
+    }
+}
+
+impl Drop for LspClient {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+fn handle_incoming_message(
+    app: &AppHandle,
+    label: &str,
+    language: LanguageServerKind,
+    writer: &Arc<Mutex<Option<BufWriter<ChildStdin>>>>,
+    pending: &Arc<Mutex<HashMap<i64, mpsc::Sender<Value>>>>,
+    message: Value,
+) {
+    let id = message.get("id").and_then(Value::as_i64);
+    let method = message.get("method").and_then(Value::as_str);
+
+    match (id, method) {
+        (Some(req_id), None) => {
+            if let Some(tx) = pending
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .remove(&req_id)
+            {
+                let _ = tx.send(message);
+            }
+        }
+        (Some(req_id), Some(method_name)) => {
+            let result = if method_name == "workspace/configuration" {
+                json!([])
+            } else {
+                Value::Null
+            };
+            let reply = json!({
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": result
+            });
+            if let Ok(mut guard) = writer.lock()
+                && let Some(w) = guard.as_mut()
+            {
+                let _ = write_message(w, &reply);
+            }
+        }
+        (None, Some("textDocument/publishDiagnostics")) => {
+            if let Some(params) = message.get("params")
+                && let Some(event) = parse_publish_diagnostics(language, params)
+            {
+                let _ = windows::emit(app, label, Notification::LspDiagnostics(event));
+            }
+        }
+        _ => {}
+    }
+}
+
+fn parse_publish_diagnostics(
+    language: LanguageServerKind,
+    params: &Value,
+) -> Option<LspDiagnosticsEvent> {
+    let uri = params.get("uri")?.as_str()?;
+    let path = Url::parse(uri).ok()?.to_file_path().ok()?;
+    let path_str = path.to_string_lossy().into_owned();
+    let raw_diagnostics = params.get("diagnostics")?.as_array()?;
+
+    let mut diagnostics = Vec::with_capacity(raw_diagnostics.len());
+    for item in raw_diagnostics {
+        let Some(range) = item.get("range") else {
+            continue;
+        };
+        let Some(start) = range.get("start") else {
+            continue;
+        };
+        let Some(end) = range.get("end") else {
+            continue;
+        };
+        let Some(start_line) = start.get("line").and_then(Value::as_u64) else {
+            continue;
+        };
+        let Some(start_char) = start.get("character").and_then(Value::as_u64) else {
+            continue;
+        };
+        let Some(end_line) = end.get("line").and_then(Value::as_u64) else {
+            continue;
+        };
+        let Some(end_char) = end.get("character").and_then(Value::as_u64) else {
+            continue;
+        };
+        let Some(message) = item.get("message").and_then(Value::as_str) else {
+            continue;
+        };
+
+        let severity = match item.get("severity").and_then(Value::as_u64) {
+            Some(1) => DiagnosticSeverity::Error,
+            Some(2) => DiagnosticSeverity::Warning,
+            Some(4) => DiagnosticSeverity::Hint,
+            _ => DiagnosticSeverity::Information,
+        };
+        let source = item
+            .get("source")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned);
+        let code = item.get("code").and_then(|value| match value {
+            Value::String(text) => Some(text.clone()),
+            Value::Number(num) => Some(num.to_string()),
+            _ => None,
+        });
+
+        diagnostics.push(LspDiagnostic {
+            range: LspRange {
+                start: LspPosition {
+                    line: start_line as u32,
+                    character: start_char as u32,
+                },
+                end: LspPosition {
+                    line: end_line as u32,
+                    character: end_char as u32,
+                },
+            },
+            severity,
+            message: message.to_owned(),
+            source,
+            code,
+        });
+    }
+
+    Some(LspDiagnosticsEvent {
+        language,
+        path: path_str,
+        diagnostics,
+    })
+}
+
+fn path_to_uri(path: &Path) -> Result<String> {
+    Url::from_file_path(path)
+        .map(|url| url.to_string())
+        .map_err(|_| Error::Invalid)
+}
+
+pub fn resolve_server_binary(workspace: Option<&Path>, binary: &str) -> Option<PathBuf> {
+    #[cfg(windows)]
+    let candidates = [
+        format!("{binary}.cmd"),
+        format!("{binary}.exe"),
+        binary.to_string(),
+    ];
+    #[cfg(not(windows))]
+    let candidates = [binary.to_string()];
+
+    if let Some(root) = workspace {
+        let local_bin = root.join("node_modules").join(".bin");
+        for name in &candidates {
+            let candidate = local_bin.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+
+    let path_var = env::var_os("PATH")?;
+    for dir in env::split_paths(&path_var) {
+        for name in &candidates {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+
+    None
+}
+
+fn write_message<W: Write>(writer: &mut W, value: &Value) -> std::io::Result<()> {
+    let body = serde_json::to_vec(value)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+    write!(writer, "Content-Length: {}\r\n\r\n", body.len())?;
+    writer.write_all(&body)?;
+    writer.flush()
+}
+
+fn read_message<R: BufRead>(reader: &mut R) -> std::io::Result<Option<Value>> {
+    let mut content_length: Option<usize> = None;
+    let mut header = String::new();
+
+    loop {
+        header.clear();
+        let bytes_read = reader.read_line(&mut header)?;
+        if bytes_read == 0 {
+            return Ok(None);
+        }
+        let trimmed = header.trim_end_matches(['\r', '\n']);
+        if trimmed.is_empty() {
+            break;
+        }
+        if let Some((name, value)) = trimmed.split_once(':')
+            && name.trim().eq_ignore_ascii_case("content-length")
+        {
+            let length = value
+                .trim()
+                .parse::<usize>()
+                .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+            if length > MAX_CONTENT_LENGTH {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "LSP Content-Length exceeds limit",
+                ));
+            }
+            content_length = Some(length);
+        }
+    }
+
+    let length = content_length.ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::InvalidData, "Missing Content-Length")
+    })?;
+    let mut body = vec![0u8; length];
+    reader.read_exact(&mut body)?;
+    let value = serde_json::from_slice(&body)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+    Ok(Some(value))
+}

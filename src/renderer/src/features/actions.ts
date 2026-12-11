@@ -1,4 +1,4 @@
-import { noir } from '../services/platform'
+import { lspEnsure, noir } from '../services/platform'
 import type { Command, Document, Entry, Project } from '../../../shared/ipc'
 import type { Preferences, Settings } from '../../../shared/settings'
 import { locale } from '../locales'
@@ -7,6 +7,12 @@ import { contentOf, sameContent } from '../stores/tabs'
 import type { Tab } from '../stores/tabs'
 import { applyTheme } from '../theme/css'
 import { clientError, unwrap, within } from './client'
+import {
+  clearAllLspDiagnostics,
+  notifyLspClose,
+  notifyLspOpen,
+  notifyLspSave
+} from './lsp'
 
 let editor: typeof import('./editors') | undefined
 let nextTab = 0
@@ -111,6 +117,7 @@ export async function toggleFolder(path: string) {
 
 async function setProject(project: Project | null) {
   if (project?.path === session().project?.path) return
+  clearAllLspDiagnostics()
   setSession({
     project,
     directories: {},
@@ -119,6 +126,13 @@ async function setProject(project: Project | null) {
     showQuickOpen: false
   })
   if (project) {
+    void lspEnsure('typeScript').then((result) => {
+      if (result.ok) {
+        setSession((state) => ({
+          lspStatus: { ...state.lspStatus, [result.value.language]: result.value }
+        }))
+      }
+    })
     await loadDirectory(project.path)
     await syncWatch()
     // Reconcile entries that changed before the first watcher became ready.
@@ -154,6 +168,7 @@ async function addTab(file: Document) {
     ]
   }))
   editors.activate(id)
+  notifyLspOpen(file.path, doc.toString())
 }
 
 export async function openPath(path: string) {
@@ -241,7 +256,11 @@ async function saveTab(id: number, copy = false) {
   })
   if (copy) {
     editor?.renameState(id, savedFile.name)
+    notifyLspClose(tab.file.path)
+    notifyLspOpen(savedFile.path, (now ?? doc).toString())
     await syncWatch()
+  } else {
+    notifyLspSave(savedFile.path, (now ?? doc).toString())
   }
   return true
 }
@@ -279,8 +298,10 @@ async function confirmClose(tabs: Tab[]) {
 
 function dropTabs(ids: number[]) {
   const { tabs, active } = session()
+  const dropped = tabs.filter((tab) => ids.includes(tab.id))
   const remaining = tabs.filter((tab) => !ids.includes(tab.id))
   const index = tabs.findIndex((tab) => tab.id === active)
+  for (const tab of dropped) notifyLspClose(tab.file.path)
   for (const id of ids) editor?.removeState(id)
   setSession({ tabs: remaining })
   if (active !== null && ids.includes(active))

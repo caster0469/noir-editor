@@ -35,7 +35,11 @@ import type {
   Notification,
   Operation,
   Responses,
-  Result
+  Result,
+  LanguageServerKind,
+  LspRequest,
+  LspResponse,
+  LspStatus
 } from '../../../shared/ipc'
 
 const call =
@@ -428,3 +432,67 @@ export async function githubCloneRepository(input: {
     return { ok: false, error: parseGitError(error) }
   }
 }
+
+async function lspCall(request: LspRequest): Promise<Result<LspResponse>> {
+  return runnerCall<LspResponse>('lsp', { request })
+}
+
+export async function lspEnsure(
+  language: LanguageServerKind
+): Promise<Result<LspStatus>> {
+  const result = await lspCall({ operation: 'ensure', language })
+  if (!result.ok) return result
+  if (result.value.type !== 'status') return { ok: false, error: 'io' }
+  return { ok: true, value: result.value.value }
+}
+
+export async function lspStatus(
+  language: LanguageServerKind
+): Promise<Result<LspStatus>> {
+  const result = await lspCall({ operation: 'status', language })
+  if (!result.ok) return result
+  if (result.value.type !== 'status') return { ok: false, error: 'io' }
+  return { ok: true, value: result.value.value }
+}
+
+export async function lspDidOpen(
+  path: string,
+  languageId: string,
+  text: string
+): Promise<Result<void>> {
+  const result = await lspCall({ operation: 'didOpen', path, languageId, text })
+  return result.ok ? { ok: true, value: undefined } : result
+}
+
+export async function lspDidChange(
+  path: string,
+  languageId: string,
+  text: string
+): Promise<Result<void>> {
+  const result = await lspCall({
+    operation: 'didChange',
+    path,
+    languageId,
+    text
+  })
+  return result.ok ? { ok: true, value: undefined } : result
+}
+
+export async function lspDidSave(
+  path: string,
+  text: string | null
+): Promise<Result<void>> {
+  const result = await lspCall({ operation: 'didSave', path, text })
+  return result.ok ? { ok: true, value: undefined } : result
+}
+
+export async function lspDidClose(path: string): Promise<Result<void>> {
+  const result = await lspCall({ operation: 'didClose', path })
+  return result.ok ? { ok: true, value: undefined } : result
+}
+
+export async function lspShutdown(): Promise<Result<void>> {
+  const result = await lspCall({ operation: 'shutdown' })
+  return result.ok ? { ok: true, value: undefined } : result
+}
+
