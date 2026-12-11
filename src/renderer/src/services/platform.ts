@@ -39,6 +39,7 @@ import type {
   LanguageServerKind,
   LspCompletionItem,
   LspHover,
+  LspLocation,
   LspRequest,
   LspResponse,
   LspStatus
@@ -522,6 +523,22 @@ export async function lspHover(
   })
   if (!result.ok) return result
   if (result.value.type !== 'hover') return { ok: false, error: 'io' }
+  return { ok: true, value: result.value.value }
+}
+
+export async function lspDefinition(
+  path: string,
+  line: number,
+  character: number
+): Promise<Result<LspLocation | null>> {
+  const result = await lspCall({
+    operation: 'definition',
+    path,
+    line,
+    character
+  })
+  if (!result.ok) return result
+  if (result.value.type !== 'definition') return { ok: false, error: 'io' }
   return { ok: true, value: result.value.value }
 }
 

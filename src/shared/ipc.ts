@@ -466,7 +466,15 @@ export type GitHubCloneResponse =
   | { type: 'destination'; value: string | null }
   | { type: 'cloned'; value: Project }
 
-export type LanguageServerKind = 'typeScript'
+export type LanguageServerKind =
+  | 'typeScript'
+  | 'python'
+  | 'rust'
+  | 'html'
+  | 'css'
+  | 'json'
+  | 'java'
+  | 'go'
 
 export type LspState =
   | 'notInstalled'
@@ -521,6 +529,12 @@ export type LspHover = {
   range: LspRange | null
 }
 
+export type LspLocation = {
+  path: string
+  line: number
+  column: number
+}
+
 export type LspRequest =
   | { operation: 'ensure'; language: LanguageServerKind }
   | { operation: 'status'; language: LanguageServerKind }
@@ -530,12 +544,14 @@ export type LspRequest =
   | { operation: 'didClose'; path: string }
   | { operation: 'completion'; path: string; line: number; character: number }
   | { operation: 'hover'; path: string; line: number; character: number }
+  | { operation: 'definition'; path: string; line: number; character: number }
   | { operation: 'shutdown' }
 
 export type LspResponse =
   | { type: 'status'; value: LspStatus }
   | { type: 'completion'; value: LspCompletionItem[] }
   | { type: 'hover'; value: LspHover | null }
+  | { type: 'definition'; value: LspLocation | null }
   | { type: 'ack' }
 
 
