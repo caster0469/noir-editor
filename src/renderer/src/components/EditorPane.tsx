@@ -18,12 +18,14 @@ import { locale } from '../locales'
 import { useSession } from '../stores/session'
 import { FileIcon } from './FileIcon'
 import { IconButton } from './IconButton'
+import { Minimap } from './Minimap'
 
 export default function EditorPane() {
   const tabs = useSession((state) => state.tabs)
   const active = useSession((state) => state.active)
   const project = useSession((state) => state.project)
   const diagnostics = useSession((state) => state.diagnostics)
+  const preferences = useSession((state) => state.settings.preferences)
   const formatDiff = useSession((state) => state.formatDiff)
   const formatNotice = useSession((state) => state.formatNotice)
   const [formatting, setFormatting] = useState(false)
@@ -168,7 +170,17 @@ export default function EditorPane() {
           after={activeDiff.after}
         />
       )}
-      <EditorSurface hidden={Boolean(activeDiff)} />
+      <div className="editor-workspace" hidden={Boolean(activeDiff)}>
+        <EditorSurface />
+        {preferences.minimap && tab && (
+          <Minimap
+            tabId={tab.id}
+            diagnostics={diagnostics[tab.file.path]}
+            theme={preferences.theme}
+            tabSize={preferences.tabSize}
+          />
+        )}
+      </div>
     </>
   )
 }
@@ -248,7 +260,7 @@ function FormatDiffView({
   )
 }
 
-function EditorSurface({ hidden }: { hidden: boolean }) {
+function EditorSurface() {
   const ref = useRef<HTMLDivElement>(null)
   const label = locale.t('editor')
   useLayoutEffect(() => {
@@ -258,5 +270,5 @@ function EditorSurface({ hidden }: { hidden: boolean }) {
   useLayoutEffect(() => {
     ref.current?.querySelector('.cm-content')?.setAttribute('aria-label', label)
   }, [label])
-  return <div className="editor-surface" hidden={hidden} ref={ref} />
+  return <div className="editor-surface" ref={ref} />
 }

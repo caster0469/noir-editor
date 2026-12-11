@@ -39,6 +39,7 @@ export function Settings({
     'fontLigatures',
     'wrap',
     'lineNumbers',
+    'minimap',
     'showDotfiles',
     'formatOnSave'
   ] as const

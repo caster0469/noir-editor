@@ -23,6 +23,7 @@ export const defaultSettings: Settings = {
     tabSize: 2,
     wrap: false,
     lineNumbers: true,
+    minimap: true,
     showDotfiles: false,
     formatOnSave: false
   },

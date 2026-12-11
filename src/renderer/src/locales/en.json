@@ -41,6 +41,8 @@
   "tabSize": "Tab size",
   "wrap": "Soft wrap",
   "lineNumbers": "Line numbers",
+  "minimap": "Show minimap",
+  "minimapLabel": "Code minimap",
   "dotfiles": "Show dotfiles",
   "formatOnSave": "Format on save",
   "apply": "Apply Settings",

@@ -20,9 +20,21 @@ import { loadLanguage } from './languages'
 import { scheduleLspChange, toCodeMirrorDiagnostics } from './lsp'
 
 const states = new Map<number, EditorState>()
+const editorViewListeners = new Set<() => void>()
 let view: EditorView | undefined
 let displayed: number | null = null
 let pendingReveal: { id: number; line: number; column: number } | undefined
+
+function notifyEditorViewListeners() {
+  for (const fn of editorViewListeners) fn()
+}
+
+export function subscribeEditorView(fn: () => void): () => void {
+  editorViewListeners.add(fn)
+  return () => {
+    editorViewListeners.delete(fn)
+  }
+}
 
 function updateCursor(state: EditorState) {
   const position = state.selection.main.head
@@ -54,6 +66,9 @@ const listener = EditorView.updateListener.of((update) => {
     }
   }
   updateCursor(update.state)
+  if (update.docChanged || update.geometryChanged || update.viewportChanged) {
+    notifyEditorViewListeners()
+  }
 })
 
 export function addState(id: number, file: Document) {
@@ -110,6 +125,7 @@ export function activate(id: number | null, focus = true) {
   if (view && prior !== id) view.setState(state)
   if (focus) view?.focus()
   updateCursor(state)
+  notifyEditorViewListeners()
 }
 
 export function revealLocation(id: number, line: number, column: number) {
@@ -150,9 +166,11 @@ export function mountEditor(parent: HTMLElement, label: string) {
   } else if (displayed !== null) {
     view.focus()
   }
+  notifyEditorViewListeners()
   return () => {
     view?.destroy()
     view = undefined
+    notifyEditorViewListeners()
   }
 }
 
@@ -176,6 +194,7 @@ function applyState(id: number, next: EditorState) {
   if (displayed === id) {
     view?.setState(next)
     updateCursor(next)
+    notifyEditorViewListeners()
   }
 }
 
