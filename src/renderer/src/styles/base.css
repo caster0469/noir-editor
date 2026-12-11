@@ -2069,3 +2069,130 @@ svg {
 .file-icon.file-icon--default {
   color: var(--file-icon-default);
 }
+
+.statusbar .status-problems {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  color: var(--secondary);
+}
+
+.statusbar .status-problems:hover,
+.statusbar .status-problems[aria-pressed='true'] {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.statusbar .status-error {
+  color: var(--error);
+}
+
+.problems-panel {
+  display: flex;
+  flex-direction: column;
+  height: 240px;
+  max-height: 60%;
+  min-height: 116px;
+  background: var(--editor-background);
+  overflow: hidden;
+}
+
+.problems-notice {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--sidebar);
+  color: var(--secondary);
+  font-size: 12px;
+}
+
+.problems-empty {
+  margin: 0;
+  padding: 16px 14px;
+  color: var(--secondary);
+  font-size: 12px;
+}
+
+.problems-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.problem-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 12px;
+  text-align: left;
+  font-size: 12px;
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+}
+
+.problem-item:hover {
+  background: var(--hover);
+}
+
+.problem-icon {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.problem-item.is-error .problem-icon {
+  color: var(--error);
+}
+
+.problem-item.is-warning .problem-icon {
+  color: var(--warning);
+}
+
+.problem-item.is-information .problem-icon,
+.problem-item.is-hint .problem-icon {
+  color: var(--secondary);
+}
+
+.problem-message {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.problem-source,
+.problem-location {
+  flex: none;
+  color: var(--secondary);
+  font-size: 11px;
+}
+
+.cm-tooltip.cm-tooltip-lint {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.cm-diagnostic {
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.cm-diagnostic-error {
+  border-left: 3px solid var(--error);
+}
+
+.cm-diagnostic-warning {
+  border-left: 3px solid var(--warning);
+}
+
+.cm-diagnostic-info,
+.cm-diagnostic-hint {
+  border-left: 3px solid var(--secondary);
+}
+

@@ -51,6 +51,9 @@ importers:
       '@codemirror/language':
         specifier: ^6.12.0
         version: 6.13.1
+      '@codemirror/lint':
+        specifier: ^6.9.8
+        version: 6.9.8
       '@codemirror/search':
         specifier: ^6.6.0
         version: 6.7.3
