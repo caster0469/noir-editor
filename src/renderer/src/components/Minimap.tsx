@@ -1,0 +1,330 @@
+import type { Text } from '@codemirror/state'
+import { useCallback, useEffect, useRef } from 'react'
+import type { LspDiagnostic } from '../../../shared/ipc'
+import { currentView, subscribeEditorView } from '../features/editors'
+import { locale } from '../locales'
+
+const MAX_LINE_PITCH = 3
+const MIN_SLIDER_HEIGHT = 14
+const PAD_X = 6
+const RIGHT_GUTTER = 6
+const MAX_SAMPLE_CHARS = 100
+
+type MinimapProps = {
+  tabId: number
+  diagnostics?: LspDiagnostic[]
+  theme: 'dark' | 'light'
+  tabSize: number
+}
+
+type LayoutMetrics = {
+  contentHeight: number
+  sliderTop: number
+  sliderHeight: number
+  maxScroll: number
+}
+
+function measureLineSpan(
+  doc: Text,
+  lineNumber: number,
+  tabSize: number
+): { startCol: number; endCol: number } | null {
+  const line = doc.line(lineNumber)
+  if (line.from === line.to) return null
+  const snippet = doc.sliceString(
+    line.from,
+    Math.min(line.to, line.from + MAX_SAMPLE_CHARS)
+  )
+  let col = 0
+  let startCol = -1
+  let endCol = 0
+
+  for (let i = 0; i < snippet.length; i++) {
+    const ch = snippet[i]
+    if (ch === ' ') {
+      col += 1
+    } else if (ch === '\t') {
+      col += tabSize - (col % tabSize)
+    } else {
+      if (startCol === -1) startCol = col
+      col += 1
+      endCol = col
+    }
+    if (col >= MAX_SAMPLE_CHARS) break
+  }
+
+  if (startCol === -1 || endCol <= startCol) return null
+  return { startCol, endCol: Math.min(endCol, MAX_SAMPLE_CHARS) }
+}
+
+export function Minimap({ tabId, diagnostics, theme, tabSize }: MinimapProps) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const rafRef = useRef<number | null>(null)
+  const draggingRef = useRef(false)
+  const hoveredRef = useRef(false)
+  const dragOffsetRef = useRef(0)
+  const metricsRef = useRef<LayoutMetrics>({
+    contentHeight: 0,
+    sliderTop: 0,
+    sliderHeight: MIN_SLIDER_HEIGHT,
+    maxScroll: 0
+  })
+
+  const draw = useCallback(() => {
+    const container = containerRef.current
+    const canvas = canvasRef.current
+    const view = currentView()
+    if (!container || !canvas) return
+
+    const width = container.clientWidth
+    const height = container.clientHeight
+    if (width <= 0 || height <= 0) return
+
+    const dpr = window.devicePixelRatio || 1
+    const pixelWidth = Math.round(width * dpr)
+    const pixelHeight = Math.round(height * dpr)
+    if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+      canvas.width = pixelWidth
+      canvas.height = pixelHeight
+    }
+
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.clearRect(0, 0, width, height)
+
+    if (!view) return
+
+    const styles = getComputedStyle(container)
+    const textColor = styles.getPropertyValue('--text').trim() || '#aaaaaa'
+    const errorColor = styles.getPropertyValue('--error').trim() || '#e6a0a0'
+    const warningColor =
+      styles.getPropertyValue('--warning').trim() || '#dec19c'
+
+    const doc = view.state.doc
+    const totalLines = Math.max(1, doc.lines)
+    const pitch = Math.min(MAX_LINE_PITCH, height / totalLines)
+    const contentHeight = totalLines * pitch
+    const codeWidth = Math.max(8, width - PAD_X - RIGHT_GUTTER)
+    const barHeight = Math.max(1, Math.min(1.6, pitch * 0.65))
+
+    ctx.fillStyle = textColor
+    ctx.globalAlpha = theme === 'light' ? 0.28 : 0.24
+
+    if (totalLines <= height) {
+      for (let i = 0; i < totalLines; i++) {
+        const span = measureLineSpan(doc, i + 1, tabSize)
+        if (!span) continue
+        const x = PAD_X + (span.startCol / MAX_SAMPLE_CHARS) * codeWidth
+        const w = Math.max(
+          2,
+          ((span.endCol - span.startCol) / MAX_SAMPLE_CHARS) * codeWidth
+        )
+        ctx.fillRect(x, i * pitch, w, barHeight)
+      }
+    } else {
+      const rows = Math.floor(height)
+      for (let py = 0; py < rows; py++) {
+        const lineNum = Math.min(
+          totalLines,
+          Math.floor((py / height) * totalLines) + 1
+        )
+        const span = measureLineSpan(doc, lineNum, tabSize)
+        if (!span) continue
+        const x = PAD_X + (span.startCol / MAX_SAMPLE_CHARS) * codeWidth
+        const w = Math.max(
+          2,
+          ((span.endCol - span.startCol) / MAX_SAMPLE_CHARS) * codeWidth
+        )
+        ctx.fillRect(x, py, w, 1)
+      }
+    }
+
+    if (diagnostics?.length) {
+      const markerRows = new Map<number, 'error' | 'warning'>()
+      for (const diag of diagnostics) {
+        if (diag.severity !== 'error' && diag.severity !== 'warning') continue
+        const lineIndex = Math.max(
+          0,
+          Math.min(totalLines - 1, diag.range.start.line)
+        )
+        const py = Math.round((lineIndex / totalLines) * contentHeight)
+        const existing = markerRows.get(py)
+        if (existing !== 'error') {
+          markerRows.set(py, diag.severity)
+        }
+      }
+
+      const markerHeight = Math.max(2, Math.min(3, pitch))
+      for (const [py, severity] of markerRows) {
+        const color = severity === 'error' ? errorColor : warningColor
+        ctx.fillStyle = color
+        ctx.globalAlpha = 0.14
+        ctx.fillRect(0, py, width - 5, markerHeight)
+        ctx.globalAlpha = 0.92
+        ctx.fillRect(width - 5, py, 4, markerHeight)
+      }
+    }
+
+    const scroller = view.scrollDOM
+    const scrollHeight = Math.max(1, scroller.scrollHeight)
+    const clientHeight = Math.max(1, scroller.clientHeight)
+    const scrollTop = Math.max(0, scroller.scrollTop)
+    const maxScroll = Math.max(0, scrollHeight - clientHeight)
+    const rawSliderHeight = (clientHeight / scrollHeight) * contentHeight
+    const sliderHeight = Math.min(
+      contentHeight,
+      Math.max(MIN_SLIDER_HEIGHT, rawSliderHeight)
+    )
+    const scrollRatio = maxScroll > 0 ? Math.min(1, scrollTop / maxScroll) : 0
+    const sliderTop = scrollRatio * Math.max(0, contentHeight - sliderHeight)
+
+    metricsRef.current = {
+      contentHeight,
+      sliderTop,
+      sliderHeight,
+      maxScroll
+    }
+
+    const active = draggingRef.current || hoveredRef.current
+    ctx.fillStyle = textColor
+    ctx.globalAlpha = active ? 0.14 : 0.08
+    ctx.fillRect(0, sliderTop, width, sliderHeight)
+
+    ctx.strokeStyle = textColor
+    ctx.globalAlpha = active ? 0.3 : 0.16
+    ctx.lineWidth = 1
+    ctx.strokeRect(0.5, sliderTop + 0.5, width - 1, Math.max(1, sliderHeight - 1))
+    ctx.globalAlpha = 1
+  }, [diagnostics, theme, tabSize])
+
+  const scheduleDraw = useCallback(() => {
+    if (rafRef.current !== null) return
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null
+      draw()
+    })
+  }, [draw])
+
+  useEffect(() => {
+    scheduleDraw()
+  }, [tabId, diagnostics, theme, tabSize, scheduleDraw])
+
+  useEffect(() => {
+    let scroller: HTMLElement | undefined
+    const onScroll = () => scheduleDraw()
+
+    const attachScroller = () => {
+      const nextScroller = currentView()?.scrollDOM
+      if (nextScroller === scroller) return
+      scroller?.removeEventListener('scroll', onScroll)
+      scroller = nextScroller
+      scroller?.addEventListener('scroll', onScroll, { passive: true })
+    }
+
+    attachScroller()
+    const unsubscribe = subscribeEditorView(() => {
+      attachScroller()
+      scheduleDraw()
+    })
+
+    const resizeObserver = new ResizeObserver(() => scheduleDraw())
+    if (containerRef.current) {
+      resizeObserver.observe(containerRef.current)
+    }
+
+    return () => {
+      unsubscribe()
+      scroller?.removeEventListener('scroll', onScroll)
+      resizeObserver.disconnect()
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current)
+        rafRef.current = null
+      }
+    }
+  }, [scheduleDraw])
+
+  const scrollToSliderTop = (
+    targetSliderTop: number,
+    behavior: ScrollBehavior
+  ) => {
+    const view = currentView()
+    if (!view) return
+    const { contentHeight, sliderHeight, maxScroll } = metricsRef.current
+    const range = Math.max(0, contentHeight - sliderHeight)
+    const clampedTop = Math.max(0, Math.min(range, targetSliderTop))
+    const ratio = range > 0 ? clampedTop / range : 0
+    const targetScrollTop = ratio * maxScroll
+    view.scrollDOM.scrollTo({ top: targetScrollTop, behavior })
+  }
+
+  return (
+    <div
+      ref={containerRef}
+      className="editor-minimap"
+      role="presentation"
+      aria-label={locale.t('minimapLabel')}
+      onPointerEnter={() => {
+        hoveredRef.current = true
+        scheduleDraw()
+      }}
+      onPointerLeave={() => {
+        hoveredRef.current = false
+        scheduleDraw()
+      }}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return
+        const container = containerRef.current
+        if (!container) return
+        event.preventDefault()
+        container.setPointerCapture(event.pointerId)
+        draggingRef.current = true
+
+        const rect = container.getBoundingClientRect()
+        const y = event.clientY - rect.top
+        const { sliderTop, sliderHeight } = metricsRef.current
+
+        if (y >= sliderTop && y <= sliderTop + sliderHeight) {
+          dragOffsetRef.current = y - sliderTop
+        } else {
+          dragOffsetRef.current = sliderHeight / 2
+          scrollToSliderTop(y - dragOffsetRef.current, 'smooth')
+        }
+        scheduleDraw()
+      }}
+      onPointerMove={(event) => {
+        if (!draggingRef.current) return
+        const container = containerRef.current
+        if (!container) return
+        const rect = container.getBoundingClientRect()
+        const y = event.clientY - rect.top
+        scrollToSliderTop(y - dragOffsetRef.current, 'instant')
+      }}
+      onPointerUp={(event) => {
+        if (!draggingRef.current) return
+        draggingRef.current = false
+        if (containerRef.current?.hasPointerCapture(event.pointerId)) {
+          containerRef.current.releasePointerCapture(event.pointerId)
+        }
+        scheduleDraw()
+      }}
+      onPointerCancel={(event) => {
+        if (!draggingRef.current) return
+        draggingRef.current = false
+        if (containerRef.current?.hasPointerCapture(event.pointerId)) {
+          containerRef.current.releasePointerCapture(event.pointerId)
+        }
+        scheduleDraw()
+      }}
+      onWheel={(event) => {
+        const view = currentView()
+        if (!view) return
+        view.scrollDOM.scrollTop += event.deltaY
+      }}
+    >
+      <canvas ref={canvasRef} className="editor-minimap-canvas" />
+    </div>
+  )
+}
