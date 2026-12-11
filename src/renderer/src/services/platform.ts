@@ -428,3 +428,12 @@ export async function githubCloneRepository(input: {
     return { ok: false, error: parseGitError(error) }
   }
 }
+
+export async function lspRequest(
+  request: import('../../../shared/ipc').LspRequest
+): Promise<Result<import('../../../shared/ipc').LspResponse>> {
+  return runnerCall<import('../../../shared/ipc').LspResponse>('lsp', {
+    request
+  })
+}
+

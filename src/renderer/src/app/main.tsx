@@ -25,7 +25,15 @@ const subscriptions = Promise.all([
   noir.on('filesChanged', (paths) => void run(() => fileChanges(paths), false)),
   noir.on('watchFailed', (error) => setSession({ error })),
   noir.on('command', (command) => void run(() => execute(command))),
-  noir.on('closeRequested', (id) => void decideWindowClose(id))
+  noir.on('closeRequested', (id) => void decideWindowClose(id)),
+  noir.on('lspDiagnostics', ({ path, diagnostics }) => {
+    setSession((state) => ({
+      diagnostics: { ...state.diagnostics, [path]: diagnostics }
+    }))
+    void import('../features/editors').then((editors) =>
+      editors.applyLspDiagnostics(path, diagnostics)
+    )
+  })
 ])
 
 const common: Record<string, Command> = {

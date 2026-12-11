@@ -1,7 +1,7 @@
 mod commands;
 mod menu;
 mod preview;
-mod windows;
+pub(crate) mod windows;
 
 use crate::settings::{Locale, SettingsStore};
 use tauri::{Manager, RunEvent, WindowEvent};
@@ -33,7 +33,8 @@ pub fn run() -> tauri::Result<()> {
             commands::github_pr,
             commands::github_repos,
             commands::github_clone,
-            commands::git
+            commands::git,
+            crate::lsp::lsp
         ])
         .setup(|app| {
             let path = app.path().app_config_dir()?.join("settings.json");

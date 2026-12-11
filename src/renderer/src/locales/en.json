@@ -282,5 +282,12 @@
     "truncated": "Showing first 500",
     "noResults": "No results found.",
     "error": "Could not search workspace."
+  },
+  "problems": {
+    "title": "Problems",
+    "hide": "Hide Problems",
+    "empty": "No problems have been detected in the workspace.",
+    "notInstalled": "TypeScript language server (typescript-language-server) is not installed.",
+    "statusLabel": "{{errors}} errors, {{warnings}} warnings"
   }
 }

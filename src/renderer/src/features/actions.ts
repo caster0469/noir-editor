@@ -7,6 +7,13 @@ import { contentOf, sameContent } from '../stores/tabs'
 import type { Tab } from '../stores/tabs'
 import { applyTheme } from '../theme/css'
 import { clientError, unwrap, within } from './client'
+import {
+  notifyLspChange,
+  notifyLspClose,
+  notifyLspOpen,
+  notifyLspSave,
+  resetLspWorkspace
+} from './lsp'
 
 let editor: typeof import('./editors') | undefined
 let nextTab = 0
@@ -111,6 +118,7 @@ export async function toggleFolder(path: string) {
 
 async function setProject(project: Project | null) {
   if (project?.path === session().project?.path) return
+  await resetLspWorkspace()
   setSession({
     project,
     directories: {},
@@ -154,6 +162,7 @@ async function addTab(file: Document) {
     ]
   }))
   editors.activate(id)
+  void notifyLspOpen(file.path, file.text)
 }
 
 export async function openPath(path: string) {
@@ -242,6 +251,10 @@ async function saveTab(id: number, copy = false) {
   if (copy) {
     editor?.renameState(id, savedFile.name)
     await syncWatch()
+    void notifyLspClose(tab.file.path)
+    void notifyLspOpen(savedFile.path, doc.toString())
+  } else {
+    void notifyLspSave(savedFile.path, doc.toString())
   }
   return true
 }
@@ -281,7 +294,11 @@ function dropTabs(ids: number[]) {
   const { tabs, active } = session()
   const remaining = tabs.filter((tab) => !ids.includes(tab.id))
   const index = tabs.findIndex((tab) => tab.id === active)
-  for (const id of ids) editor?.removeState(id)
+  for (const id of ids) {
+    const closing = tabs.find((tab) => tab.id === id)
+    if (closing) void notifyLspClose(closing.file.path)
+    editor?.removeState(id)
+  }
   setSession({ tabs: remaining })
   if (active !== null && ids.includes(active))
     editor?.activate(
@@ -331,6 +348,7 @@ export async function reloadTab(id: number, ask: boolean) {
     endings: changed.lineEndings,
     status: undefined
   }))
+  notifyLspChange(changed.path, doc.toString())
 }
 
 export async function fileChanges(paths: string[]) {
@@ -363,6 +381,7 @@ export async function fileChanges(paths: string[]) {
           eol: disk.eol,
           endings: disk.lineEndings
         }))
+        notifyLspChange(disk.path, doc.toString())
       }
     } catch (error) {
       patchTab(tab.id, (entry) => ({ ...entry, status: clientError(error) }))
