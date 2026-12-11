@@ -169,7 +169,7 @@ export function CloneRepoModal({
   return (
     <dialog
       ref={dialogRef}
-      className="github-dialog github-clone-dialog"
+      className="noir-dialog github-dialog github-clone-dialog"
       aria-labelledby="clone-dialog-title"
       onCancel={(event) => {
         event.preventDefault()
@@ -181,7 +181,7 @@ export function CloneRepoModal({
         }
       }}
     >
-      <div className="github-dialog-header">
+      <div className="noir-dialog-header">
         <h2 id="clone-dialog-title">{t('github.clone.title')}</h2>
         <div className="github-dialog-header-actions">
           {user && !cloningRepo && (

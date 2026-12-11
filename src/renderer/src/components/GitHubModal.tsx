@@ -207,7 +207,7 @@ export function GitHubModal({
   return (
     <dialog
       ref={dialogRef}
-      className="github-dialog"
+      className="noir-dialog github-dialog"
       aria-labelledby="github-dialog-title"
       onCancel={(event) => {
         event.preventDefault()
@@ -219,7 +219,7 @@ export function GitHubModal({
         }
       }}
     >
-      <div className="github-dialog-header">
+      <div className="noir-dialog-header">
         <h2 id="github-dialog-title">{t('github.title')}</h2>
         <IconButton label={t('close')} onClick={handleClose}>
           <X size={15} />

@@ -208,7 +208,7 @@
       "loading": "リポジトリを読み込み中…",
       "empty": "リポジトリが見つかりません。",
       "noMatch": "一致するリポジトリがありません。",
-      "private": "Private",
+      "private": "非公開",
       "cloning": "{{repo}} をクローン中…",
       "refresh": "リポジトリ一覧を更新"
     }
@@ -255,10 +255,10 @@
       "bodyPlaceholder": "説明（任意）",
       "baseBranch": "ベースブランチ",
       "headBranch": "元ブランチ",
-      "draft": "Draft",
+      "draft": "下書き",
       "empty": "オープンなプルリクエストはありません",
       "loading": "プルリクエストを読み込み中...",
-      "notAuthenticated": "プルリクエストを表示・作成するには、タイトルバーから GitHub にログインしてください。",
+      "notAuthenticated": "プルリクエストを表示・作成するには、左のバーから GitHub にログインしてください。",
       "notGitHubRemote": "origin リモートが GitHub リポジトリではありません。",
       "openInBrowser": "GitHub で開く"
     }

@@ -213,8 +213,6 @@ export function App() {
             )}
             {!ready ? (
               <div className="empty-editor">{t('initializing')}</div>
-            ) : showSettings ? (
-              <Settings preferences={preferences} />
             ) : active !== null ? (
               <Suspense fallback={null}>
                 <EditorPane />
@@ -283,6 +281,11 @@ export function App() {
         </div>
       </div>
       <StatusBar />
+      <Settings
+        open={showSettings}
+        preferences={preferences}
+        onClose={() => setSession({ showSettings: false })}
+      />
       <GitHubModal
         open={showGitHub}
         user={githubUser}

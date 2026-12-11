@@ -192,8 +192,8 @@ export function QuickOpenModal({
   return (
     <dialog
       ref={dialogRef}
-      className="quick-open-dialog"
-      aria-label={t('quickOpen.title')}
+      className="noir-dialog quick-open-dialog"
+      aria-labelledby="quick-open-dialog-title"
       onCancel={(event) => {
         event.preventDefault()
         handleClose()
@@ -204,6 +204,12 @@ export function QuickOpenModal({
         }
       }}
     >
+      <div className="noir-dialog-header">
+        <h2 id="quick-open-dialog-title">{t('quickOpen.title')}</h2>
+        <IconButton label={t('close')} onClick={handleClose}>
+          <X size={15} />
+        </IconButton>
+      </div>
       <div className="quick-open-search">
         <Search size={14} aria-hidden="true" />
         <input
@@ -218,9 +224,6 @@ export function QuickOpenModal({
           }}
           onKeyDown={handleKeyDown}
         />
-        <IconButton label={t('close')} onClick={handleClose}>
-          <X size={14} />
-        </IconButton>
       </div>
       {error && (
         <div className="quick-open-status" role="alert">

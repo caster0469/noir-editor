@@ -258,7 +258,7 @@
       "draft": "Draft",
       "empty": "No open pull requests",
       "loading": "Loading pull requests...",
-      "notAuthenticated": "Sign in to GitHub from the title bar to view and create pull requests.",
+      "notAuthenticated": "Sign in to GitHub from the activity bar to view and create pull requests.",
       "notGitHubRemote": "The origin remote is not a GitHub repository.",
       "openInBrowser": "Open on GitHub"
     }
