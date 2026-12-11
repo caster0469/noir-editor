@@ -1,39 +1,19 @@
-import {
-  AlertTriangle,
-  Circle,
-  CircleAlert,
-  CircleCheck,
-  CircleX,
-  Folder
-} from 'lucide-react'
+import { Circle, CircleAlert, CircleCheck, Folder } from 'lucide-react'
 import { useMemo } from 'react'
 import type { Tab } from '../stores/tabs'
 import { run, updateSettings } from '../features/actions'
 import { languageOf } from '../features/languages'
 import { locale } from '../locales'
-import { setSession, showProblems, useSession } from '../stores/session'
+import { useSession } from '../stores/session'
 
 export function StatusBar() {
   const project = useSession((state) => state.project)
   const tab = useSession((state) =>
     state.tabs.find((tab) => tab.id === state.active)
   )
-  const diagnostics = useSession((state) => state.diagnostics)
-  const problemsVisible = useSession((state) => state.problemsVisible)
   const { line, column } = useSession((state) => state.cursor)
   const { tabSize, wrap } = useSession((state) => state.settings.preferences)
   const t = locale.t.bind(locale)
-  const { errorCount, warningCount } = useMemo(() => {
-    let errors = 0
-    let warnings = 0
-    for (const items of Object.values(diagnostics)) {
-      for (const item of items) {
-        if (item.severity === 'error') errors += 1
-        else if (item.severity === 'warning') warnings += 1
-      }
-    }
-    return { errorCount: errors, warningCount: warnings }
-  }, [diagnostics])
   const eol = useMemo(() => displayedEnding(tab), [tab])
   const label =
     eol === 'none'
@@ -50,28 +30,6 @@ export function StatusBar() {
             {project.name}
           </span>
         )}
-        <button
-          type="button"
-          className="status-problems"
-          aria-pressed={problemsVisible}
-          aria-label={t('problems.statusLabel', {
-            errors: errorCount,
-            warnings: warningCount
-          })}
-          onClick={() => {
-            if (problemsVisible) setSession({ problemsVisible: false })
-            else showProblems()
-          }}
-        >
-          <span className={errorCount > 0 ? 'status-error' : ''}>
-            <CircleX size={12} />
-            {errorCount}
-          </span>
-          <span className={warningCount > 0 ? 'status-warning' : ''}>
-            <AlertTriangle size={12} />
-            {warningCount}
-          </span>
-        </button>
         {tab && (
           <span className={tab.status ? 'status-warning' : ''}>
             {tab.status ? (

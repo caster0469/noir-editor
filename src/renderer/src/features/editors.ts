@@ -1,11 +1,9 @@
 import { redo, undo } from '@codemirror/commands'
-import { setDiagnostics } from '@codemirror/lint'
-import type { Diagnostic } from '@codemirror/lint'
 import { openSearchPanel } from '@codemirror/search'
 import { EditorSelection, EditorState } from '@codemirror/state'
-import type { StateEffect, Text } from '@codemirror/state'
+import type { StateEffect } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
-import type { Document, LspDiagnostic } from '../../../shared/ipc'
+import type { Document } from '../../../shared/ipc'
 import type { Preferences } from '../../../shared/settings'
 import { session, setSession, patchTab } from '../stores/session'
 import { sameContent, syncEndings } from '../stores/tabs'
@@ -18,50 +16,11 @@ import {
   preferencesCompartment
 } from './editor-state'
 import { loadLanguage } from './languages'
-import { notifyLspChange } from './lsp'
 
 const states = new Map<number, EditorState>()
 let view: EditorView | undefined
 let displayed: number | null = null
 let pendingReveal: { id: number; line: number; column: number } | undefined
-
-function toCodeMirrorDiagnostics(
-  doc: Text,
-  items: readonly LspDiagnostic[]
-): Diagnostic[] {
-  const lineCount = doc.lines
-  return items.map((item) => {
-    const startLine = Math.max(0, Math.min(item.startLine, lineCount - 1))
-    const startInfo = doc.line(startLine + 1)
-    const from = Math.min(startInfo.from + item.startCharacter, startInfo.to)
-    const endLine = Math.max(startLine, Math.min(item.endLine, lineCount - 1))
-    const endInfo = doc.line(endLine + 1)
-    const to = Math.max(from, Math.min(endInfo.from + item.endCharacter, endInfo.to))
-    const severity: Diagnostic['severity'] =
-      item.severity === 'information' ? 'info' : item.severity
-    return {
-      from,
-      to,
-      severity,
-      message: item.message,
-      source: item.source ?? undefined
-    }
-  })
-}
-
-export function applyLspDiagnostics(
-  path: string,
-  items: readonly LspDiagnostic[]
-) {
-  for (const tab of session().tabs) {
-    if (tab.file.path !== path) continue
-    const state = states.get(tab.id)
-    if (!state) continue
-    const spec = setDiagnostics(state, toCodeMirrorDiagnostics(state.doc, items))
-    if (displayed === tab.id && view) view.dispatch(spec)
-    else states.set(tab.id, state.update(spec).state)
-  }
-}
 
 function updateCursor(state: EditorState) {
   const position = state.selection.main.head
@@ -77,7 +36,6 @@ const listener = EditorView.updateListener.of((update) => {
   states.set(displayed, update.state)
   const previous = session().tabs.find((tab) => tab.id === displayed)
   if (previous && update.docChanged) {
-    notifyLspChange(previous.file.path, update.state.doc.toString())
     const dirty = !sameContent(previous.savedVersion, update.state.doc)
     if (
       previous.endings ||
@@ -96,18 +54,12 @@ const listener = EditorView.updateListener.of((update) => {
 })
 
 export function addState(id: number, file: Document) {
-  let state = createEditorState(
+  const state = createEditorState(
     file,
     session().settings.preferences,
     [],
     listener
   )
-  const existing = session().diagnostics[file.path]
-  if (existing?.length) {
-    state = state.update(
-      setDiagnostics(state, toCodeMirrorDiagnostics(state.doc, existing))
-    ).state
-  }
   states.set(id, state)
   void updateLanguage(id, file.name)
   return state

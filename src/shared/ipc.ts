@@ -223,7 +223,6 @@ export interface Events {
   command: Command
   previewClosed: number
   closeRequested: number
-  lspDiagnostics: LspDiagnosticsPayload
 }
 export type EventName = keyof Events
 export type Notification = {
@@ -464,63 +463,4 @@ export type GitHubCloneRequest =
 export type GitHubCloneResponse =
   | { type: 'destination'; value: string | null }
   | { type: 'cloned'; value: Project }
-
-export type LspLanguage = 'typescript'
-
-export type LspServerStatus =
-  | { state: 'stopped' }
-  | { state: 'starting' }
-  | { state: 'ready' }
-  | { state: 'notInstalled' }
-  | { state: 'error'; message: string }
-
-export type LspDiagnosticSeverity = 'error' | 'warning' | 'information' | 'hint'
-
-export type LspDiagnostic = {
-  startLine: number
-  startCharacter: number
-  endLine: number
-  endCharacter: number
-  severity: LspDiagnosticSeverity
-  message: string
-  source: string | null
-  code: string | null
-}
-
-export type LspDiagnosticsPayload = {
-  path: string
-  diagnostics: LspDiagnostic[]
-}
-
-export type LspRequest =
-  | { operation: 'start'; language: LspLanguage }
-  | { operation: 'stop'; language: LspLanguage | null }
-  | { operation: 'status'; language: LspLanguage }
-  | {
-      operation: 'didOpen'
-      language: LspLanguage
-      path: string
-      languageId: string
-      version: number
-      text: string
-    }
-  | {
-      operation: 'didChange'
-      language: LspLanguage
-      path: string
-      version: number
-      text: string
-    }
-  | {
-      operation: 'didSave'
-      language: LspLanguage
-      path: string
-      text: string | null
-    }
-  | { operation: 'didClose'; language: LspLanguage; path: string }
-
-export type LspResponse =
-  | { type: 'status'; value: LspServerStatus }
-  | { type: 'ack' }
-
 

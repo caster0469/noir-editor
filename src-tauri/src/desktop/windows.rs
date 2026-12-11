@@ -60,7 +60,6 @@ pub struct Session {
     pub runner: Runner,
     pub preview: Mutex<Option<super::preview::Preview>>,
     pub terminals: Terminals,
-    pub lsp: crate::lsp::LspManager,
     pub dialog: Mutex<()>,
     pub zoom: Mutex<i8>,
     pub events: Mutex<Option<Channel<Notification>>>,
@@ -132,7 +131,6 @@ pub enum Notification {
     Command(String),
     CloseRequested(u64),
     PreviewClosed(u64),
-    LspDiagnostics(crate::lsp::LspDiagnosticsPayload),
 }
 
 // A session belongs to the editor WebView, never to another WebView in its window.
@@ -334,7 +332,6 @@ pub fn destroyed(window: &Window) {
         session.closed.store(true, Ordering::Release);
         session.terminals.shutdown();
         session.runner.shutdown();
-        session.lsp.shutdown();
         super::preview::owner_closed(session);
     } else {
         return;
@@ -359,7 +356,6 @@ pub fn shutdown(app: &AppHandle) {
         session.closed.store(true, Ordering::Release);
         session.terminals.shutdown();
         session.runner.shutdown();
-        session.lsp.shutdown();
     }
 }
 
