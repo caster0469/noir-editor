@@ -1,10 +1,11 @@
-import { AlertTriangle, ChevronRight, FileCode, X } from 'lucide-react'
+import { AlertTriangle, ChevronRight, X } from 'lucide-react'
 import { useLayoutEffect, useRef } from 'react'
 import { closeTab, execute, reloadTab, run } from '../features/actions'
 import { within } from '../features/client'
 import { activate, mountEditor } from '../features/editors'
 import { locale } from '../locales'
 import { useSession } from '../stores/session'
+import { FileIcon } from './FileIcon'
 import { IconButton } from './IconButton'
 
 export default function EditorPane() {
@@ -38,7 +39,7 @@ export default function EditorPane() {
               title={entry.file.path}
               onClick={() => activate(entry.id)}
             >
-              <FileCode size={15} />
+              <FileIcon name={entry.file.name} size={15} />
               <span>{entry.file.name}</span>
               {entry.dirty && (
                 <i className="dirty-dot" aria-label={t('unsaved')} />

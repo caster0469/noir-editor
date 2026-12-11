@@ -1,12 +1,9 @@
 import {
   ChevronDown,
   ChevronRight,
-  File,
   FilePlus,
-  Folder,
   FolderOpen,
   FolderPlus,
-  Link,
   MoreHorizontal,
   RefreshCw
 } from 'lucide-react'
@@ -25,6 +22,7 @@ import {
 } from '../features/actions'
 import { locale } from '../locales'
 import { useSession } from '../stores/session'
+import { FileIcon } from './FileIcon'
 import { IconButton } from './IconButton'
 
 const rowHeight = 28
@@ -165,18 +163,14 @@ export function Explorer() {
                   const { entry, parent, depth } = row
                   const directory = entry.kind === 'directory'
                   const expanded = open.has(entry.path)
-                  const symbol =
-                    entry.kind === 'link' ? (
-                      <Link size={14} />
-                    ) : directory ? (
-                      expanded ? (
-                        <FolderOpen size={15} />
-                      ) : (
-                        <Folder size={15} />
-                      )
-                    ) : (
-                      <File size={14} />
-                    )
+                  const symbol = (
+                    <FileIcon
+                      name={entry.name}
+                      kind={entry.kind}
+                      expanded={expanded}
+                      size={directory ? 15 : 14}
+                    />
+                  )
                   return (
                     <button
                       type="button"

@@ -5,6 +5,16 @@
   color-scheme: dark;
   --rail-width: 52px;
   --sidebar-width: clamp(178px, 22vw, 254px);
+  --file-icon-blue: #8fb3d9;
+  --file-icon-yellow: #d9be8c;
+  --file-icon-orange: #d9a78b;
+  --file-icon-purple: #bdaad6;
+  --file-icon-green: #9bbf9f;
+  --file-icon-cyan: #8ec2b8;
+  --file-icon-red: #d99696;
+  --file-icon-muted: var(--muted);
+  --file-icon-folder: var(--secondary);
+  --file-icon-default: var(--secondary);
   font:
     13px/1.4 system-ui,
     sans-serif;
@@ -14,6 +24,13 @@
 
 :root[data-theme='light'] {
   color-scheme: light;
+  --file-icon-blue: #2c547d;
+  --file-icon-yellow: #735216;
+  --file-icon-orange: #7a422b;
+  --file-icon-purple: #5a4273;
+  --file-icon-green: #315c3f;
+  --file-icon-cyan: #215752;
+  --file-icon-red: #823239;
 }
 
 html,
@@ -1534,7 +1551,7 @@ svg {
   flex: 1;
   min-width: 0;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 6px;
   text-align: left;
   background: transparent;
@@ -2019,4 +2036,36 @@ svg {
   white-space: nowrap;
 }
 
-
+.file-icon {
+  flex-shrink: 0;
+}
+.file-icon.file-icon--blue {
+  color: var(--file-icon-blue);
+}
+.file-icon.file-icon--yellow {
+  color: var(--file-icon-yellow);
+}
+.file-icon.file-icon--orange {
+  color: var(--file-icon-orange);
+}
+.file-icon.file-icon--purple {
+  color: var(--file-icon-purple);
+}
+.file-icon.file-icon--green {
+  color: var(--file-icon-green);
+}
+.file-icon.file-icon--cyan {
+  color: var(--file-icon-cyan);
+}
+.file-icon.file-icon--red {
+  color: var(--file-icon-red);
+}
+.file-icon.file-icon--muted {
+  color: var(--file-icon-muted);
+}
+.file-icon.file-icon--folder {
+  color: var(--file-icon-folder);
+}
+.file-icon.file-icon--default {
+  color: var(--file-icon-default);
+}
