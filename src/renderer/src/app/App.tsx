@@ -26,9 +26,15 @@ import { WorkspaceSearch } from '../components/WorkspaceSearch'
 import { execute, run } from '../features/actions'
 import { locale } from '../locales'
 import { githubAuthStatus } from '../services/platform'
-import { setSession, toggleTerminal, useSession } from '../stores/session'
+import {
+  setSession,
+  showProblems,
+  toggleTerminal,
+  useSession
+} from '../stores/session'
 
 const EditorPane = lazy(() => import('../components/EditorPane'))
+const ProblemsPanel = lazy(() => import('../components/ProblemsPanel'))
 const RunManager = lazy(() => import('../components/RunManager'))
 const TerminalPanel = lazy(() => import('../components/TerminalPanel'))
 
@@ -41,6 +47,12 @@ export function App() {
   const terminalPanel = useSession((state) => state.terminalPanel)
   const terminalVisible = terminalPanel === 'visible'
   const outputVisible = useSession((state) => state.outputVisible)
+  const problemsVisible = useSession((state) => state.problemsVisible)
+  const diagnostics = useSession((state) => state.diagnostics)
+  const problemCount = Object.values(diagnostics).reduce(
+    (sum, list) => sum + list.length,
+    0
+  )
   const [runView, setRunView] = useState<'unopened' | 'visible' | 'hidden'>(
     'unopened'
   )
@@ -51,6 +63,7 @@ export function App() {
   const showOutput = () =>
     setSession((state) => ({
       outputVisible: true,
+      problemsVisible: false,
       terminalPanel: state.terminalPanel === 'unopened' ? 'unopened' : 'hidden'
     }))
   const showSettings = useSession((state) => state.showSettings)
@@ -229,7 +242,7 @@ export function App() {
               />
             )}
           </main>
-          {(terminalVisible || outputVisible) && (
+          {(terminalVisible || outputVisible || problemsVisible) && (
             <div
               className="bottom-views"
               role="group"
@@ -237,9 +250,22 @@ export function App() {
             >
               <button
                 type="button"
+                aria-pressed={problemsVisible}
+                onClick={showProblems}
+              >
+                {problemCount > 0
+                  ? `${t('problems.title')} (${problemCount})`
+                  : t('problems.title')}
+              </button>
+              <button
+                type="button"
                 aria-pressed={terminalVisible}
                 onClick={() =>
-                  setSession({ terminalPanel: 'visible', outputVisible: false })
+                  setSession({
+                    terminalPanel: 'visible',
+                    outputVisible: false,
+                    problemsVisible: false
+                  })
                 }
               >
                 {t('terminal.title')}
@@ -254,15 +280,26 @@ export function App() {
               >
                 {t('runner.output')}
               </button>
-              {outputVisible && (
+              {(outputVisible || problemsVisible) && (
                 <IconButton
-                  label={t('runner.hideOutput')}
-                  onClick={() => setSession({ outputVisible: false })}
+                  label={
+                    problemsVisible
+                      ? t('problems.hide')
+                      : t('runner.hideOutput')
+                  }
+                  onClick={() =>
+                    setSession({ outputVisible: false, problemsVisible: false })
+                  }
                 >
                   <X size={15} />
                 </IconButton>
               )}
             </div>
+          )}
+          {problemsVisible && (
+            <Suspense fallback={null}>
+              <ProblemsPanel />
+            </Suspense>
           )}
           <div
             className="run-output-host"

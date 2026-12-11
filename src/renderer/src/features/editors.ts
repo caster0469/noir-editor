@@ -1,9 +1,10 @@
 import { redo, undo } from '@codemirror/commands'
+import { setDiagnostics } from '@codemirror/lint'
 import { openSearchPanel } from '@codemirror/search'
 import { EditorSelection, EditorState } from '@codemirror/state'
 import type { StateEffect } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
-import type { Document } from '../../../shared/ipc'
+import type { Document, LspDiagnostic } from '../../../shared/ipc'
 import type { Preferences } from '../../../shared/settings'
 import { session, setSession, patchTab } from '../stores/session'
 import { sameContent, syncEndings } from '../stores/tabs'
@@ -16,6 +17,7 @@ import {
   preferencesCompartment
 } from './editor-state'
 import { loadLanguage } from './languages'
+import { scheduleLspChange, toCodeMirrorDiagnostics } from './lsp'
 
 const states = new Map<number, EditorState>()
 let view: EditorView | undefined
@@ -36,6 +38,7 @@ const listener = EditorView.updateListener.of((update) => {
   states.set(displayed, update.state)
   const previous = session().tabs.find((tab) => tab.id === displayed)
   if (previous && update.docChanged) {
+    scheduleLspChange(previous.file.path, update.state.doc.toString())
     const dirty = !sameContent(previous.savedVersion, update.state.doc)
     if (
       previous.endings ||
@@ -54,15 +57,47 @@ const listener = EditorView.updateListener.of((update) => {
 })
 
 export function addState(id: number, file: Document) {
-  const state = createEditorState(
+  let state = createEditorState(
     file,
     session().settings.preferences,
     [],
     listener
   )
+  const existing = session().diagnostics[file.path]
+  if (existing?.length) {
+    state = state.update(
+      setDiagnostics(state, toCodeMirrorDiagnostics(state.doc, existing))
+    ).state
+  }
   states.set(id, state)
   void updateLanguage(id, file.name)
   return state
+}
+
+export function applyDiagnostics(path: string, diagnostics: LspDiagnostic[]) {
+  for (const tab of session().tabs) {
+    if (tab.file.path !== path) continue
+    if (displayed === tab.id && view) {
+      view.dispatch(
+        setDiagnostics(
+          view.state,
+          toCodeMirrorDiagnostics(view.state.doc, diagnostics)
+        )
+      )
+    } else {
+      const state = states.get(tab.id)
+      if (!state) continue
+      states.set(
+        tab.id,
+        state.update(
+          setDiagnostics(
+            state,
+            toCodeMirrorDiagnostics(state.doc, diagnostics)
+          )
+        ).state
+      )
+    }
+  }
 }
 
 export function activate(id: number | null, focus = true) {

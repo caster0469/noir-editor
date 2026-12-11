@@ -2069,3 +2069,127 @@ svg {
 .file-icon.file-icon--default {
   color: var(--file-icon-default);
 }
+
+.statusbar .status-problems {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  color: var(--secondary);
+}
+.statusbar .status-problems:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.statusbar .status-problems[aria-pressed='true'] {
+  background: var(--selected);
+  color: var(--text);
+}
+
+.problems-panel {
+  display: flex;
+  flex-direction: column;
+  height: 240px;
+  max-height: 60%;
+  min-height: 0;
+  background: var(--background);
+  border-top: 1px solid var(--border);
+  overflow: auto;
+}
+.problems-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--sidebar);
+  color: var(--secondary);
+  font-size: 12px;
+}
+.problems-empty {
+  padding: 16px 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.problems-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+}
+.problem-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  text-align: left;
+  font-size: 12px;
+  color: var(--text);
+}
+.problem-item:hover {
+  background: var(--hover);
+}
+.problem-icon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.problem-item.is-error .problem-icon {
+  color: var(--error);
+}
+.problem-item.is-warning .problem-icon {
+  color: var(--warning);
+}
+.problem-item.is-information .problem-icon,
+.problem-item.is-hint .problem-icon {
+  color: var(--secondary);
+}
+.problem-message {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.problem-source,
+.problem-location {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.cm-lintRange-error {
+  text-decoration: wavy underline var(--error);
+  text-underline-offset: 2px;
+}
+.cm-lintRange-warning {
+  text-decoration: wavy underline var(--warning);
+  text-underline-offset: 2px;
+}
+.cm-lintRange-info,
+.cm-lintRange-hint {
+  text-decoration: wavy underline var(--secondary);
+  text-underline-offset: 2px;
+}
+.cm-tooltip.cm-tooltip-lint {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 12px;
+}
+.cm-diagnostic {
+  padding: 4px 8px;
+}
+.cm-diagnostic-error {
+  border-left: 3px solid var(--error);
+}
+.cm-diagnostic-warning {
+  border-left: 3px solid var(--warning);
+}
+.cm-diagnostic-info,
+.cm-diagnostic-hint {
+  border-left: 3px solid var(--secondary);
+}
+

@@ -399,6 +399,80 @@ pub async fn git(
     })?
 }
 
+#[tauri::command]
+pub async fn lsp(
+    window: Webview,
+    request: crate::lsp::LspRequest,
+) -> Result<crate::lsp::LspResponse> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = windows::verified_session(&window)?;
+        let app = window.app_handle().clone();
+        let label = window.label().to_string();
+        let workspace = lock(&session.files)?.root.clone();
+
+        match request {
+            crate::lsp::LspRequest::Ensure { language } => {
+                let status = session
+                    .lsp
+                    .ensure(&app, &label, workspace.as_deref(), language);
+                Ok(crate::lsp::LspResponse::Status(status))
+            }
+            crate::lsp::LspRequest::Status { language } => {
+                let status = session.lsp.status(workspace.as_deref(), language);
+                Ok(crate::lsp::LspResponse::Status(status))
+            }
+            crate::lsp::LspRequest::DidOpen {
+                path,
+                language_id,
+                text,
+            } => {
+                lock(&session.files)?.verify(&path, false, false)?;
+                session.lsp.did_open(
+                    &app,
+                    &label,
+                    workspace.as_deref(),
+                    &path,
+                    &language_id,
+                    &text,
+                )?;
+                Ok(crate::lsp::LspResponse::Ack)
+            }
+            crate::lsp::LspRequest::DidChange {
+                path,
+                language_id,
+                text,
+            } => {
+                lock(&session.files)?.verify(&path, false, false)?;
+                session.lsp.did_change(
+                    &app,
+                    &label,
+                    workspace.as_deref(),
+                    &path,
+                    &language_id,
+                    &text,
+                )?;
+                Ok(crate::lsp::LspResponse::Ack)
+            }
+            crate::lsp::LspRequest::DidSave { path, text } => {
+                lock(&session.files)?.verify(&path, false, false)?;
+                session.lsp.did_save(&path, text.as_deref())?;
+                Ok(crate::lsp::LspResponse::Ack)
+            }
+            crate::lsp::LspRequest::DidClose { path } => {
+                lock(&session.files)?.verify(&path, false, false)?;
+                session.lsp.did_close(&path)?;
+                Ok(crate::lsp::LspResponse::Ack)
+            }
+            crate::lsp::LspRequest::Shutdown => {
+                session.lsp.shutdown();
+                Ok(crate::lsp::LspResponse::Ack)
+            }
+        }
+    })
+    .await
+    .map_err(|_| Error::Io)?
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn open_in_browser(url: &tauri::Url) -> Result<()> {
     #[cfg(target_os = "macos")]
@@ -917,10 +991,13 @@ fn open_project(
         .root
         .as_ref()
         .is_some_and(|current| current != &project.path);
-    if !separate {
+    if !separate && scope.root.as_ref() != Some(&project.path) {
         scope.root = Some(project.path.clone());
+        drop(scope);
+        session.lsp.shutdown();
+    } else {
+        drop(scope);
     }
-    drop(scope);
     if separate {
         windows::create(window.app_handle(), Some(project.path.clone()))?;
     }
