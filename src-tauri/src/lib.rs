@@ -1,6 +1,7 @@
 mod environment;
 mod error;
 mod files;
+mod formatter;
 mod git;
 mod github;
 mod lsp;

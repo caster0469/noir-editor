@@ -42,6 +42,7 @@
   "wrap": "行を折り返す",
   "lineNumbers": "行番号を表示",
   "dotfiles": "ドットファイルを表示",
+  "formatOnSave": "保存時に自動フォーマット",
   "apply": "設定を適用",
   "settingsSaved": "設定を保存しました",
   "initializing": "Noir を起動しています…",
@@ -288,5 +289,18 @@
     "hide": "問題を隠す",
     "empty": "問題は検出されませんでした。",
     "notInstalled": "TypeScript 言語サーバー（typescript-language-server）がインストールされていません。"
+  },
+  "format": {
+    "action": "フォーマット",
+    "shortcut": "コードをフォーマット (⇧⌥F)",
+    "diffTitle": "フォーマット差分プレビュー",
+    "before": "変更前",
+    "after": "変更後",
+    "apply": "適用",
+    "cancel": "キャンセル",
+    "alreadyFormatted": "すでに整形済みです",
+    "unsupported": "このファイル形式のフォーマットには対応していません。",
+    "notInstalled": "フォーマッターが未導入です: {{tool}}",
+    "syntaxError": "構文エラーのためフォーマットできません: {{message}}"
   }
 }

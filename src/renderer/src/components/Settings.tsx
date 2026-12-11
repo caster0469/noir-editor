@@ -39,7 +39,8 @@ export function Settings({
     'fontLigatures',
     'wrap',
     'lineNumbers',
-    'showDotfiles'
+    'showDotfiles',
+    'formatOnSave'
   ] as const
   return (
     <dialog

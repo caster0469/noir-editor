@@ -23,7 +23,8 @@ export const defaultSettings: Settings = {
     tabSize: 2,
     wrap: false,
     lineNumbers: true,
-    showDotfiles: false
+    showDotfiles: false,
+    formatOnSave: false
   },
   recent: []
 }

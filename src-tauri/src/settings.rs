@@ -69,6 +69,7 @@ preferences! {
     wrap: bool = false,
     line_numbers: bool = true,
     show_dotfiles: bool = false,
+    format_on_save: bool = false,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

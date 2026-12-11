@@ -554,4 +554,15 @@ export type LspResponse =
   | { type: 'definition'; value: LspLocation | null }
   | { type: 'ack' }
 
+export type FormatRequest = {
+  path: string
+  text: string
+}
+
+export type FormatResponse =
+  | { status: 'formatted'; text: string }
+  | { status: 'unsupported' }
+  | { status: 'notInstalled'; tool: string }
+  | { status: 'syntaxError'; message: string }
+
 

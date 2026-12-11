@@ -9,6 +9,7 @@ import {
   editorComposing,
   execute,
   fileChanges,
+  formatActiveTab,
   run,
   setup
 } from '../features/actions'
@@ -81,6 +82,25 @@ const keydown = (event: KeyboardEvent) => {
     event.preventDefault()
     event.stopPropagation()
     if (!event.repeat) toggleTerminal()
+    return
+  }
+  if (
+    event.shiftKey &&
+    event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    (event.code === 'KeyF' || event.key.toLowerCase() === 'f')
+  ) {
+    if (
+      !session().ready ||
+      session().active === null ||
+      (event.target instanceof Element &&
+        event.target.closest('.terminal-screen'))
+    )
+      return
+    event.preventDefault()
+    event.stopPropagation()
+    if (!event.repeat) void run(() => formatActiveTab())
     return
   }
   if (

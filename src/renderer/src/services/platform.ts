@@ -42,7 +42,9 @@ import type {
   LspLocation,
   LspRequest,
   LspResponse,
-  LspStatus
+  LspStatus,
+  FormatRequest,
+  FormatResponse
 } from '../../../shared/ipc'
 
 const call =
@@ -546,4 +548,11 @@ export async function lspShutdown(): Promise<Result<void>> {
   const result = await lspCall({ operation: 'shutdown' })
   return result.ok ? { ok: true, value: undefined } : result
 }
+
+export function formatCode(
+  request: FormatRequest
+): Promise<Result<FormatResponse>> {
+  return runnerCall<FormatResponse>('format_code', { request })
+}
+
 
