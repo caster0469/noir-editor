@@ -20,6 +20,8 @@ import {
   toggleFolder,
   trashEntry
 } from '../features/actions'
+import { within } from '../features/client'
+import { countDiagnostics } from '../features/lsp'
 import { locale } from '../locales'
 import { useSession } from '../stores/session'
 import { FileIcon } from './FileIcon'
@@ -39,6 +41,7 @@ export function Explorer() {
   const project = useSession((state) => state.project)
   const directories = useSession((state) => state.directories)
   const expanded = useSession((state) => state.expanded)
+  const diagnostics = useSession((state) => state.diagnostics)
   const dotfiles = useSession(
     (state) => state.settings.preferences.showDotfiles
   )
@@ -60,6 +63,18 @@ export function Explorer() {
   }, [project])
 
   const open = useMemo(() => new Set(expanded), [expanded])
+  const { diagnosticFiles, diagnosticMap } = useMemo(() => {
+    const files: Array<{ path: string; errors: number; warnings: number }> = []
+    const map = new Map<string, { errors: number; warnings: number }>()
+    for (const [path, items] of Object.entries(diagnostics)) {
+      const counts = countDiagnostics(items)
+      if (counts.errors > 0 || counts.warnings > 0) {
+        files.push({ path, ...counts })
+        map.set(path, counts)
+      }
+    }
+    return { diagnosticFiles: files, diagnosticMap: map }
+  }, [diagnostics])
   const rows = useMemo(() => {
     const result: Row[] = []
     function append(path: string, depth: number) {
@@ -163,6 +178,21 @@ export function Explorer() {
                   const { entry, parent, depth } = row
                   const directory = entry.kind === 'directory'
                   const expanded = open.has(entry.path)
+                  let dirError = false
+                  let dirWarning = false
+                  if (directory) {
+                    for (const item of diagnosticFiles) {
+                      if (!within(entry.path, item.path)) continue
+                      if (item.errors > 0) {
+                        dirError = true
+                        break
+                      }
+                      if (item.warnings > 0) dirWarning = true
+                    }
+                  }
+                  const fileCounts = directory
+                    ? undefined
+                    : diagnosticMap.get(entry.path)
                   const symbol = (
                     <FileIcon
                       name={entry.name}
@@ -219,6 +249,29 @@ export function Explorer() {
                       </span>
                       {symbol}
                       <span className="tree-label">{entry.name}</span>
+                      {directory ? (
+                        (dirError || dirWarning) && (
+                          <i
+                            className={`tree-diagnostic tree-diagnostic-dot ${dirError ? 'is-error' : 'is-warning'}`}
+                            aria-hidden="true"
+                          />
+                        )
+                      ) : fileCounts && fileCounts.errors > 0 ? (
+                        <span
+                          className="tree-diagnostic tree-diagnostic-count"
+                          aria-hidden="true"
+                        >
+                          {fileCounts.errors}
+                        </span>
+                      ) : (
+                        fileCounts &&
+                        fileCounts.warnings > 0 && (
+                          <i
+                            className="tree-diagnostic tree-diagnostic-dot is-warning"
+                            aria-hidden="true"
+                          />
+                        )
+                      )}
                     </button>
                   )
                 })}
