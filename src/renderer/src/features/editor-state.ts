@@ -12,7 +12,6 @@ import {
   indentOnInput,
   indentUnit
 } from '@codemirror/language'
-import { lintGutter, linter } from '@codemirror/lint'
 import {
   highlightSelectionMatches,
   search,
@@ -52,8 +51,6 @@ const shared = [
   bracketMatching(),
   indentOnInput(),
   foldGutter(),
-  lintGutter(),
-  linter(null),
   search({ top: true }),
   highlightSelectionMatches(),
   rectangularSelection(),

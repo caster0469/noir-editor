@@ -282,12 +282,5 @@
     "truncated": "先頭 500 件まで表示",
     "noResults": "一致する結果がありません。",
     "error": "ワークスペースを検索できませんでした。"
-  },
-  "problems": {
-    "title": "問題",
-    "hide": "問題を隠す",
-    "empty": "ワークスペースで問題は検出されていません。",
-    "notInstalled": "TypeScript 言語サーバー（typescript-language-server）がインストールされていません。",
-    "statusLabel": "エラー {{errors}} 件、警告 {{warnings}} 件"
   }
 }

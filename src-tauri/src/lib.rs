@@ -3,7 +3,6 @@ mod error;
 mod files;
 mod git;
 mod github;
-mod lsp;
 mod project_detection;
 mod runner;
 mod scope;

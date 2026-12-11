@@ -17,7 +17,6 @@ import { CloneRepoModal } from '../components/CloneRepoModal'
 import { Explorer } from '../components/Explorer'
 import { GitHubModal } from '../components/GitHubModal'
 import { IconButton } from '../components/IconButton'
-import { ProblemsPanel } from '../components/ProblemsPanel'
 import { QuickOpenModal } from '../components/QuickOpenModal'
 import { Settings } from '../components/Settings'
 import { SourceControl } from '../components/SourceControl'
@@ -27,12 +26,7 @@ import { WorkspaceSearch } from '../components/WorkspaceSearch'
 import { execute, run } from '../features/actions'
 import { locale } from '../locales'
 import { githubAuthStatus } from '../services/platform'
-import {
-  setSession,
-  showProblems,
-  toggleTerminal,
-  useSession
-} from '../stores/session'
+import { setSession, toggleTerminal, useSession } from '../stores/session'
 
 const EditorPane = lazy(() => import('../components/EditorPane'))
 const RunManager = lazy(() => import('../components/RunManager'))
@@ -47,12 +41,6 @@ export function App() {
   const terminalPanel = useSession((state) => state.terminalPanel)
   const terminalVisible = terminalPanel === 'visible'
   const outputVisible = useSession((state) => state.outputVisible)
-  const problemsVisible = useSession((state) => state.problemsVisible)
-  const diagnostics = useSession((state) => state.diagnostics)
-  const problemCount = Object.values(diagnostics).reduce(
-    (sum, items) => sum + items.length,
-    0
-  )
   const [runView, setRunView] = useState<'unopened' | 'visible' | 'hidden'>(
     'unopened'
   )
@@ -63,7 +51,6 @@ export function App() {
   const showOutput = () =>
     setSession((state) => ({
       outputVisible: true,
-      problemsVisible: false,
       terminalPanel: state.terminalPanel === 'unopened' ? 'unopened' : 'hidden'
     }))
   const showSettings = useSession((state) => state.showSettings)
@@ -242,7 +229,7 @@ export function App() {
               />
             )}
           </main>
-          {(terminalVisible || outputVisible || problemsVisible) && (
+          {(terminalVisible || outputVisible) && (
             <div
               className="bottom-views"
               role="group"
@@ -250,21 +237,9 @@ export function App() {
             >
               <button
                 type="button"
-                aria-pressed={problemsVisible}
-                onClick={showProblems}
-              >
-                {t('problems.title')}
-                {problemCount > 0 ? ` (${problemCount})` : ''}
-              </button>
-              <button
-                type="button"
                 aria-pressed={terminalVisible}
                 onClick={() =>
-                  setSession({
-                    terminalPanel: 'visible',
-                    outputVisible: false,
-                    problemsVisible: false
-                  })
+                  setSession({ terminalPanel: 'visible', outputVisible: false })
                 }
               >
                 {t('terminal.title')}
@@ -279,14 +254,10 @@ export function App() {
               >
                 {t('runner.output')}
               </button>
-              {(outputVisible || problemsVisible) && (
+              {outputVisible && (
                 <IconButton
-                  label={t(
-                    problemsVisible ? 'problems.hide' : 'runner.hideOutput'
-                  )}
-                  onClick={() =>
-                    setSession({ outputVisible: false, problemsVisible: false })
-                  }
+                  label={t('runner.hideOutput')}
+                  onClick={() => setSession({ outputVisible: false })}
                 >
                   <X size={15} />
                 </IconButton>
@@ -298,7 +269,6 @@ export function App() {
             ref={setOutputHost}
             hidden={!outputVisible}
           />
-          {problemsVisible && <ProblemsPanel />}
           {terminalPanel !== 'unopened' && (
             <Suspense fallback={null}>
               <TerminalPanel
