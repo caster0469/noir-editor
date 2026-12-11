@@ -229,6 +229,33 @@ svg {
   flex-shrink: 0;
   width: 13px;
 }
+.tree-diagnostic {
+  margin-left: auto;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.tree-diagnostic-count {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--error);
+}
+.tree-diagnostic-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.tree-diagnostic-dot.is-error {
+  background: var(--error);
+  opacity: 0.85;
+}
+.tree-diagnostic-dot.is-warning {
+  background: var(--warning);
+  opacity: 0.8;
+}
 .explorer-empty {
   padding: 14px 12px;
   color: var(--secondary);
@@ -402,6 +429,26 @@ svg {
   flex-shrink: 0;
   background: var(--warning);
   border-radius: 50%;
+}
+.tab-diagnostic {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.tab-diagnostic-count {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--error);
+}
+.tab-diagnostic-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warning);
+  opacity: 0.85;
 }
 .breadcrumbs-bar {
   display: flex;
@@ -2335,6 +2382,36 @@ svg {
 .cm-diagnostic-info,
 .cm-diagnostic-hint {
   border-left: 3px solid var(--secondary);
+}
+.cm-gutter-lint {
+  width: 14px;
+}
+.cm-gutter-lint .cm-gutterElement {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.cm-gutter-lint .cm-lint-marker {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  content: '';
+}
+.cm-gutter-lint .cm-lint-marker-error {
+  content: '';
+  background: var(--error);
+}
+.cm-gutter-lint .cm-lint-marker-warning {
+  content: '';
+  background: var(--warning);
+  opacity: 0.85;
+}
+.cm-gutter-lint .cm-lint-marker-info,
+.cm-gutter-lint .cm-lint-marker-hint {
+  content: '';
+  background: var(--secondary);
+  opacity: 0.7;
 }
 
 .cm-tooltip.cm-tooltip-autocomplete {

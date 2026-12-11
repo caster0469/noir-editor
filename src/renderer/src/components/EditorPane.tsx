@@ -13,6 +13,7 @@ import {
 import { within } from '../features/client'
 import { computeSideBySideDiff } from '../features/diff'
 import { activate, mountEditor } from '../features/editors'
+import { countDiagnostics } from '../features/lsp'
 import { locale } from '../locales'
 import { useSession } from '../stores/session'
 import { FileIcon } from './FileIcon'
@@ -22,6 +23,7 @@ export default function EditorPane() {
   const tabs = useSession((state) => state.tabs)
   const active = useSession((state) => state.active)
   const project = useSession((state) => state.project)
+  const diagnostics = useSession((state) => state.diagnostics)
   const formatDiff = useSession((state) => state.formatDiff)
   const formatNotice = useSession((state) => state.formatNotice)
   const [formatting, setFormatting] = useState(false)
@@ -54,33 +56,51 @@ export default function EditorPane() {
   return (
     <>
       <div className="tabs" aria-label={t('tabs')}>
-        {tabs.map((entry) => (
-          <div
-            className="editor-tab"
-            key={entry.id}
-            data-active={entry.id === active}
-          >
-            <button
-              type="button"
-              className="select-tab"
-              aria-pressed={entry.id === active}
-              title={entry.file.path}
-              onClick={() => activate(entry.id)}
+        {tabs.map((entry) => {
+          const counts = countDiagnostics(diagnostics[entry.file.path])
+          return (
+            <div
+              className="editor-tab"
+              key={entry.id}
+              data-active={entry.id === active}
             >
-              <FileIcon name={entry.file.name} size={15} />
-              <span>{entry.file.name}</span>
-              {entry.dirty && (
-                <i className="dirty-dot" aria-label={t('unsaved')} />
-              )}
-            </button>
-            <IconButton
-              label={`${t('close')} ${entry.file.name}`}
-              onClick={() => void run(() => closeTab(entry.id))}
-            >
-              <X size={13} />
-            </IconButton>
-          </div>
-        ))}
+              <button
+                type="button"
+                className="select-tab"
+                aria-pressed={entry.id === active}
+                title={entry.file.path}
+                onClick={() => activate(entry.id)}
+              >
+                <FileIcon name={entry.file.name} size={15} />
+                <span>{entry.file.name}</span>
+                {entry.dirty && (
+                  <i className="dirty-dot" aria-label={t('unsaved')} />
+                )}
+                {counts.errors > 0 ? (
+                  <span
+                    className="tab-diagnostic tab-diagnostic-count"
+                    aria-hidden="true"
+                  >
+                    {counts.errors}
+                  </span>
+                ) : (
+                  counts.warnings > 0 && (
+                    <i
+                      className="tab-diagnostic tab-diagnostic-dot"
+                      aria-hidden="true"
+                    />
+                  )
+                )}
+              </button>
+              <IconButton
+                label={`${t('close')} ${entry.file.name}`}
+                onClick={() => void run(() => closeTab(entry.id))}
+              >
+                <X size={13} />
+              </IconButton>
+            </div>
+          )
+        })}
       </div>
       <div className="breadcrumbs-bar">
         <nav className="breadcrumbs" aria-label={t('breadcrumbs')}>

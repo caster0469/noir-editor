@@ -5,7 +5,7 @@ import {
   type CompletionContext,
   type CompletionResult
 } from '@codemirror/autocomplete'
-import type { Diagnostic } from '@codemirror/lint'
+import { lintGutter, type Diagnostic } from '@codemirror/lint'
 import { Facet, type Extension, type Text } from '@codemirror/state'
 import { EditorView, hoverTooltip, keymap } from '@codemirror/view'
 import type {
@@ -445,8 +445,22 @@ const definitionClickHandler = EditorView.domEventHandlers({
   }
 })
 
+export function countDiagnostics(
+  items: readonly LspDiagnostic[] | undefined
+): { errors: number; warnings: number } {
+  let errors = 0
+  let warnings = 0
+  if (!items) return { errors, warnings }
+  for (const item of items) {
+    if (item.severity === 'error') errors++
+    else if (item.severity === 'warning') warnings++
+  }
+  return { errors, warnings }
+}
+
 export function lspEditorExtensions(): Extension {
   return [
+    lintGutter(),
     autocompletion({
       override: [lspCompletionSource],
       activateOnTyping: true
