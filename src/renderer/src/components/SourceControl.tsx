@@ -37,6 +37,7 @@ import {
   noir
 } from '../services/platform'
 import { useSession } from '../stores/session'
+import { FileIcon } from './FileIcon'
 import { IconButton } from './IconButton'
 
 function statusBadge(status: GitChangeStatus): string {
@@ -333,6 +334,7 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
           title={change.path}
           onClick={() => void run(() => openPath(change.fullPath))}
         >
+          <FileIcon name={name} size={14} />
           <span className="sc-change-name">{name}</span>
           {dir && <span className="sc-change-dir">{dir}</span>}
         </button>

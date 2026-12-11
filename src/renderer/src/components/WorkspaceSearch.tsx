@@ -6,6 +6,7 @@ import { unwrap } from '../features/client'
 import { locale } from '../locales'
 import { noir } from '../services/platform'
 import { useSession } from '../stores/session'
+import { FileIcon } from './FileIcon'
 
 type FileGroup = {
   path: string
@@ -210,6 +211,7 @@ export function WorkspaceSearch() {
                       ) : (
                         <ChevronDown size={14} />
                       )}
+                      <FileIcon name={group.name} size={14} />
                       <span className="search-file-name">{group.name}</span>
                       {group.dir && (
                         <span className="search-file-dir">{group.dir}</span>

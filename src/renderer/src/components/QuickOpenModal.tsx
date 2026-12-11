@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FileText, Search, X } from 'lucide-react'
+import { Search, X } from 'lucide-react'
 import type { Project } from '../../../shared/ipc'
 import { openPath, run } from '../features/actions'
 import { clientError, unwrap } from '../features/client'
 import { locale } from '../locales'
 import { noir } from '../services/platform'
 import { setSession } from '../stores/session'
+import { FileIcon } from './FileIcon'
 import { IconButton } from './IconButton'
 
 const MAX_RESULTS = 100
@@ -252,7 +253,7 @@ export function QuickOpenModal({
                   onMouseEnter={() => setSelectedIndex(index)}
                   onClick={() => openSelection(path)}
                 >
-                  <FileText size={14} aria-hidden="true" />
+                  <FileIcon name={name} size={14} />
                   <span className="quick-open-name">{name}</span>
                   {dir && <span className="quick-open-path">{dir}</span>}
                 </button>
