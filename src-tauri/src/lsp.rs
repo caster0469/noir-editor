@@ -23,7 +23,9 @@ use url::Url;
 
 const MAX_CONTENT_LENGTH: usize = 32 * 1024 * 1024;
 const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(10);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_millis(1200);
+const MAX_COMPLETION_ITEMS: usize = 100;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, Hash, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -135,6 +137,23 @@ pub struct LspDiagnosticsEvent {
     pub diagnostics: Vec<LspDiagnostic>,
 }
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LspCompletionItem {
+    pub label: String,
+    pub kind: Option<u32>,
+    pub detail: Option<String>,
+    pub documentation: Option<String>,
+    pub insert_text: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LspHover {
+    pub contents: String,
+    pub range: Option<LspRange>,
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "operation", rename_all = "camelCase", deny_unknown_fields)]
 pub enum LspRequest {
@@ -165,6 +184,18 @@ pub enum LspRequest {
     DidClose {
         path: PathBuf,
     },
+    #[serde(rename_all = "camelCase")]
+    Completion {
+        path: PathBuf,
+        line: u32,
+        character: u32,
+    },
+    #[serde(rename_all = "camelCase")]
+    Hover {
+        path: PathBuf,
+        line: u32,
+        character: u32,
+    },
     Shutdown,
 }
 
@@ -172,6 +203,8 @@ pub enum LspRequest {
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
 pub enum LspResponse {
     Status(LspStatus),
+    Completion(Vec<LspCompletionItem>),
+    Hover(Option<LspHover>),
     Ack,
 }
 
@@ -332,6 +365,37 @@ impl LspManager {
             client.did_close(path)?;
         }
         Ok(())
+    }
+
+    pub fn completion(
+        &self,
+        path: &Path,
+        line: u32,
+        character: u32,
+    ) -> Result<Vec<LspCompletionItem>> {
+        let Some(language) = LanguageServerKind::from_path(path) else {
+            return Ok(Vec::new());
+        };
+        let Some(client) = self.client(language) else {
+            return Ok(Vec::new());
+        };
+        if client.status().state != LspState::Running {
+            return Ok(Vec::new());
+        }
+        Ok(client.completion(path, line, character))
+    }
+
+    pub fn hover(&self, path: &Path, line: u32, character: u32) -> Result<Option<LspHover>> {
+        let Some(language) = LanguageServerKind::from_path(path) else {
+            return Ok(None);
+        };
+        let Some(client) = self.client(language) else {
+            return Ok(None);
+        };
+        if client.status().state != LspState::Running {
+            return Ok(None);
+        }
+        Ok(client.hover(path, line, character))
     }
 
     pub fn shutdown(&self) {
@@ -507,6 +571,17 @@ impl LspClient {
                     "publishDiagnostics": {
                         "relatedInformation": false,
                         "versionSupport": false
+                    },
+                    "completion": {
+                        "dynamicRegistration": false,
+                        "completionItem": {
+                            "documentationFormat": ["markdown", "plaintext"],
+                            "snippetSupport": false
+                        }
+                    },
+                    "hover": {
+                        "dynamicRegistration": false,
+                        "contentFormat": ["markdown", "plaintext"]
                     }
                 },
                 "workspace": {
@@ -597,6 +672,42 @@ impl LspClient {
                 "textDocument": { "uri": uri }
             }),
         )
+    }
+
+    fn completion(&self, path: &Path, line: u32, character: u32) -> Vec<LspCompletionItem> {
+        let Ok(uri) = path_to_uri(path) else {
+            return Vec::new();
+        };
+        let params = json!({
+            "textDocument": { "uri": uri },
+            "position": { "line": line, "character": character }
+        });
+        let Ok(response) = self.send_request("textDocument/completion", params, REQUEST_TIMEOUT)
+        else {
+            return Vec::new();
+        };
+        if response.get("error").is_some() {
+            return Vec::new();
+        }
+        response
+            .get("result")
+            .map(parse_completion_items)
+            .unwrap_or_default()
+    }
+
+    fn hover(&self, path: &Path, line: u32, character: u32) -> Option<LspHover> {
+        let uri = path_to_uri(path).ok()?;
+        let params = json!({
+            "textDocument": { "uri": uri },
+            "position": { "line": line, "character": character }
+        });
+        let response = self
+            .send_request("textDocument/hover", params, REQUEST_TIMEOUT)
+            .ok()?;
+        if response.get("error").is_some() {
+            return None;
+        }
+        response.get("result").and_then(parse_hover)
     }
 
     fn send_request(
@@ -838,6 +949,109 @@ fn parse_publish_diagnostics(
         path: path_str,
         diagnostics,
     })
+}
+
+fn parse_range(range: &Value) -> Option<LspRange> {
+    let start = range.get("start")?;
+    let end = range.get("end")?;
+    Some(LspRange {
+        start: LspPosition {
+            line: start.get("line")?.as_u64()? as u32,
+            character: start.get("character")?.as_u64()? as u32,
+        },
+        end: LspPosition {
+            line: end.get("line")?.as_u64()? as u32,
+            character: end.get("character")?.as_u64()? as u32,
+        },
+    })
+}
+
+fn extract_markup_or_string(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(text.clone())
+            }
+        }
+        Value::Object(obj) => obj
+            .get("value")
+            .and_then(Value::as_str)
+            .filter(|text| !text.trim().is_empty())
+            .map(ToOwned::to_owned),
+        _ => None,
+    }
+}
+
+fn parse_completion_items(result: &Value) -> Vec<LspCompletionItem> {
+    let raw_items = match result {
+        Value::Array(items) => items.as_slice(),
+        Value::Object(obj) => match obj.get("items").and_then(Value::as_array) {
+            Some(items) => items.as_slice(),
+            None => return Vec::new(),
+        },
+        _ => return Vec::new(),
+    };
+
+    raw_items
+        .iter()
+        .filter_map(|item| {
+            let label = item.get("label")?.as_str()?.to_owned();
+            let kind = item
+                .get("kind")
+                .and_then(Value::as_u64)
+                .map(|value| value as u32);
+            let detail = item
+                .get("detail")
+                .and_then(Value::as_str)
+                .map(ToOwned::to_owned);
+            let documentation = item
+                .get("documentation")
+                .and_then(extract_markup_or_string);
+            let insert_text = item
+                .get("insertText")
+                .and_then(Value::as_str)
+                .map(ToOwned::to_owned);
+            Some(LspCompletionItem {
+                label,
+                kind,
+                detail,
+                documentation,
+                insert_text,
+            })
+        })
+        .take(MAX_COMPLETION_ITEMS)
+        .collect()
+}
+
+fn extract_hover_contents(value: &Value) -> Option<String> {
+    match value {
+        Value::Array(parts) => {
+            let collected: Vec<String> = parts
+                .iter()
+                .filter_map(extract_markup_or_string)
+                .collect();
+            if collected.is_empty() {
+                None
+            } else {
+                Some(collected.join("\n\n"))
+            }
+        }
+        _ => extract_markup_or_string(value),
+    }
+}
+
+fn parse_hover(result: &Value) -> Option<LspHover> {
+    if result.is_null() {
+        return None;
+    }
+    let contents = result
+        .get("contents")
+        .and_then(extract_hover_contents)?;
+    let range = result.get("range").and_then(parse_range);
+    Some(LspHover { contents, range })
 }
 
 fn path_to_uri(path: &Path) -> Result<String> {
