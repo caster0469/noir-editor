@@ -158,7 +158,11 @@ export function Settings({
             <label className="full checkbox" key={key}>
               <input
                 type="checkbox"
-                checked={current[key]}
+                checked={
+                  key === 'minimap'
+                    ? (current.minimap ?? true)
+                    : current[key]
+                }
                 onChange={(event) => patch({ [key]: event.target.checked })}
               />
               {t(key === 'showDotfiles' ? 'dotfiles' : key)}

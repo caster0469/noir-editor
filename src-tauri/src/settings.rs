@@ -68,6 +68,7 @@ preferences! {
     tab_size: u8 = 2,
     wrap: bool = false,
     line_numbers: bool = true,
+    minimap: bool = true,
     show_dotfiles: bool = false,
     format_on_save: bool = false,
 }
