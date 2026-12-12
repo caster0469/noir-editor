@@ -98,7 +98,9 @@ export function Minimap({ tabId, diagnostics, theme, tabSize }: MinimapProps) {
     if (!view) return
 
     const styles = getComputedStyle(container)
-    const textColor = styles.getPropertyValue('--text').trim() || '#aaaaaa'
+    const textColor =
+      styles.getPropertyValue('--text').trim() ||
+      (theme === 'light' ? '#1f2328' : '#d4d4d4')
     const errorColor = styles.getPropertyValue('--error').trim() || '#e6a0a0'
     const warningColor =
       styles.getPropertyValue('--warning').trim() || '#dec19c'
@@ -111,7 +113,7 @@ export function Minimap({ tabId, diagnostics, theme, tabSize }: MinimapProps) {
     const barHeight = Math.max(1, Math.min(1.6, pitch * 0.65))
 
     ctx.fillStyle = textColor
-    ctx.globalAlpha = theme === 'light' ? 0.28 : 0.24
+    ctx.globalAlpha = theme === 'light' ? 0.42 : 0.38
 
     if (totalLines <= height) {
       for (let i = 0; i < totalLines; i++) {
@@ -190,11 +192,23 @@ export function Minimap({ tabId, diagnostics, theme, tabSize }: MinimapProps) {
 
     const active = draggingRef.current || hoveredRef.current
     ctx.fillStyle = textColor
-    ctx.globalAlpha = active ? 0.14 : 0.08
+    ctx.globalAlpha = active
+      ? theme === 'light'
+        ? 0.22
+        : 0.2
+      : theme === 'light'
+        ? 0.14
+        : 0.12
     ctx.fillRect(0, sliderTop, width, sliderHeight)
 
     ctx.strokeStyle = textColor
-    ctx.globalAlpha = active ? 0.3 : 0.16
+    ctx.globalAlpha = active
+      ? theme === 'light'
+        ? 0.52
+        : 0.48
+      : theme === 'light'
+        ? 0.36
+        : 0.32
     ctx.lineWidth = 1
     ctx.strokeRect(0.5, sliderTop + 0.5, width - 1, Math.max(1, sliderHeight - 1))
     ctx.globalAlpha = 1
@@ -214,14 +228,33 @@ export function Minimap({ tabId, diagnostics, theme, tabSize }: MinimapProps) {
 
   useEffect(() => {
     let scroller: HTMLElement | undefined
+    let content: HTMLElement | undefined
     const onScroll = () => scheduleDraw()
+    const resizeObserver = new ResizeObserver(() => scheduleDraw())
+    if (containerRef.current) {
+      resizeObserver.observe(containerRef.current)
+    }
 
     const attachScroller = () => {
-      const nextScroller = currentView()?.scrollDOM
-      if (nextScroller === scroller) return
-      scroller?.removeEventListener('scroll', onScroll)
-      scroller = nextScroller
-      scroller?.addEventListener('scroll', onScroll, { passive: true })
+      const view = currentView()
+      const nextScroller = view?.scrollDOM
+      const nextContent = view?.contentDOM
+      if (nextScroller !== scroller) {
+        if (scroller) {
+          scroller.removeEventListener('scroll', onScroll)
+          resizeObserver.unobserve(scroller)
+        }
+        scroller = nextScroller
+        if (scroller) {
+          scroller.addEventListener('scroll', onScroll, { passive: true })
+          resizeObserver.observe(scroller)
+        }
+      }
+      if (nextContent !== content) {
+        if (content) resizeObserver.unobserve(content)
+        content = nextContent
+        if (content) resizeObserver.observe(content)
+      }
     }
 
     attachScroller()
@@ -229,11 +262,6 @@ export function Minimap({ tabId, diagnostics, theme, tabSize }: MinimapProps) {
       attachScroller()
       scheduleDraw()
     })
-
-    const resizeObserver = new ResizeObserver(() => scheduleDraw())
-    if (containerRef.current) {
-      resizeObserver.observe(containerRef.current)
-    }
 
     return () => {
       unsubscribe()

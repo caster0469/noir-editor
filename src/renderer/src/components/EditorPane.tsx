@@ -172,7 +172,7 @@ export default function EditorPane() {
       )}
       <div className="editor-workspace" hidden={Boolean(activeDiff)}>
         <EditorSurface />
-        {preferences.minimap && tab && (
+        {(preferences.minimap ?? true) && tab && (
           <Minimap
             tabId={tab.id}
             diagnostics={diagnostics[tab.file.path]}
