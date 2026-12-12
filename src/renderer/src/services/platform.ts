@@ -39,10 +39,13 @@ import type {
   LanguageServerKind,
   LspCompletionItem,
   LspHover,
+  LspInstallResult,
   LspLocation,
   LspRequest,
   LspResponse,
+  LspServerInfo,
   LspStatus,
+  ManagedServerId,
   FormatRequest,
   FormatResponse
 } from '../../../shared/ipc'
@@ -458,6 +461,31 @@ export async function lspStatus(
   if (!result.ok) return result
   if (result.value.type !== 'status') return { ok: false, error: 'io' }
   return { ok: true, value: result.value.value }
+}
+
+export async function lspListServers(): Promise<Result<LspServerInfo[]>> {
+  const result = await lspCall({ operation: 'listServers' })
+  if (!result.ok) return result
+  if (result.value.type !== 'servers') return { ok: false, error: 'io' }
+  return { ok: true, value: result.value.value }
+}
+
+export async function lspInstallServer(
+  id: ManagedServerId
+): Promise<Result<LspInstallResult>> {
+  const result = await lspCall({ operation: 'installServer', id })
+  if (!result.ok) return result
+  if (result.value.type !== 'install') return { ok: false, error: 'io' }
+  return { ok: true, value: result.value.value }
+}
+
+export async function lspUninstallServer(
+  id: ManagedServerId
+): Promise<Result<LspServerInfo | null>> {
+  const result = await lspCall({ operation: 'uninstallServer', id })
+  if (!result.ok) return result
+  if (result.value.type !== 'servers') return { ok: false, error: 'io' }
+  return { ok: true, value: result.value.value[0] ?? null }
 }
 
 export async function lspDidOpen(

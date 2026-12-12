@@ -5,13 +5,20 @@ import {
   type CompletionContext,
   type CompletionResult
 } from '@codemirror/autocomplete'
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
 import { lintGutter, type Diagnostic } from '@codemirror/lint'
-import { Facet, type Extension, type Text } from '@codemirror/state'
+import {
+  Facet,
+  type EditorState,
+  type Extension,
+  type Text
+} from '@codemirror/state'
 import { EditorView, hoverTooltip, keymap } from '@codemirror/view'
 import type {
   DiagnosticSeverity,
   LanguageServerKind,
-  LspDiagnostic
+  LspDiagnostic,
+  ManagedServerId
 } from '../../../shared/ipc'
 import {
   lspCompletion,
@@ -62,6 +69,89 @@ export function lspLanguageForPath(
   if (dot < 0) return null
   const ext = path.slice(dot + 1).toLowerCase()
   return Object.hasOwn(extensionMap, ext) ? extensionMap[ext]! : null
+}
+
+const serverForLanguageMap: Record<LanguageServerKind, ManagedServerId> = {
+  typeScript: 'typescript',
+  html: 'web',
+  css: 'web',
+  json: 'web',
+  python: 'python',
+  rust: 'rust',
+  go: 'go',
+  java: 'java'
+}
+
+export function managedServerForLanguage(
+  language: LanguageServerKind
+): ManagedServerId {
+  return serverForLanguageMap[language]
+}
+
+export function isLspActiveForPath(path: string): boolean {
+  const target = lspLanguageForPath(path)
+  if (!target) return false
+  return session().lspStatus[target.language]?.state === 'running'
+}
+
+const MAX_SYNTAX_ERRORS = 50
+
+export function collectSyntaxDiagnostics(
+  state: EditorState,
+  message: string
+): LspDiagnostic[] {
+  const tree =
+    ensureSyntaxTree(state, state.doc.length, 50) ?? syntaxTree(state)
+  const diagnostics: LspDiagnostic[] = []
+  const seen = new Set<string>()
+  const cursor = tree.cursor()
+
+  while (cursor.next()) {
+    if (!cursor.type.isError) continue
+    const from = cursor.from
+    const rawTo = Math.max(cursor.from, Math.min(cursor.to, state.doc.length))
+    const to =
+      rawTo === from && from < state.doc.length
+        ? Math.min(state.doc.length, from + 1)
+        : rawTo
+
+    const startLine = state.doc.lineAt(from)
+    const endLine = state.doc.lineAt(to)
+    const startChar = from - startLine.from
+    const endChar = to - endLine.from
+    const key = `${startLine.number}:${startChar}`
+    if (seen.has(key)) continue
+    seen.add(key)
+
+    diagnostics.push({
+      range: {
+        start: { line: startLine.number - 1, character: startChar },
+        end: { line: endLine.number - 1, character: endChar }
+      },
+      severity: 'error',
+      message,
+      source: 'syntax',
+      code: null
+    })
+
+    if (diagnostics.length >= MAX_SYNTAX_ERRORS) break
+  }
+
+  return diagnostics
+}
+
+export async function reopenLspTabsForLanguages(
+  languages: readonly LanguageServerKind[]
+) {
+  const { getState } = await import('./editors')
+  const langSet = new Set(languages)
+  for (const tab of session().tabs) {
+    const target = lspLanguageForPath(tab.file.path)
+    if (!target || !langSet.has(target.language)) continue
+    const state = getState(tab.id)
+    if (!state) continue
+    notifyLspOpen(tab.file.path, state.doc.toString())
+  }
 }
 
 function clearPendingChange(path: string) {

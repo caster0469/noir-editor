@@ -290,7 +290,37 @@
     "title": "Problems",
     "hide": "Hide Problems",
     "empty": "No problems have been detected.",
-    "notInstalled": "TypeScript language server (typescript-language-server) is not installed."
+    "notInstalled": "TypeScript language server (typescript-language-server) is not installed.",
+    "syntaxError": "Syntax error",
+    "serverNotInstalled": "{{server}} language server is not installed.",
+    "installServer": "Install",
+    "installWebBundle": "Install Web Bundle",
+    "installing": "Installing…",
+    "manualInstall": "Manual installation required: {{command}}",
+    "manualInstallGuide": "Manual installation required. Check the official guide."
+  },
+  "lsp": {
+    "title": "Language Servers",
+    "description": "Manage language servers locally in Noir without sudo.",
+    "refresh": "Refresh",
+    "install": "Install",
+    "uninstall": "Uninstall",
+    "installing": "Installing…",
+    "uninstalling": "Uninstalling…",
+    "guide": "Guide",
+    "status": {
+      "not_installed": "Not installed",
+      "managed": "Installed (Noir)",
+      "system": "Installed (System)"
+    },
+    "servers": {
+      "typescript": "TypeScript / JavaScript",
+      "web": "Web (HTML / CSS / JSON)",
+      "python": "Python (Pyright)",
+      "rust": "Rust (rust-analyzer)",
+      "go": "Go (gopls)",
+      "java": "Java (jdtls)"
+    }
   },
   "format": {
     "action": "Format",

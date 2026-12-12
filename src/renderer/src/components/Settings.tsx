@@ -1,8 +1,15 @@
-import { X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { Download, RefreshCw, Trash2, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { LspServerInfo, ManagedServerId } from '../../../shared/ipc'
 import type { Preferences } from '../../../shared/settings'
 import { run, updateSettings } from '../features/actions'
+import { reopenLspTabsForLanguages } from '../features/lsp'
 import { locale } from '../locales'
+import {
+  lspInstallServer,
+  lspListServers,
+  lspUninstallServer
+} from '../services/platform'
 import { IconButton } from './IconButton'
 
 export function Settings({
@@ -17,7 +24,20 @@ export function Settings({
   const dialogRef = useRef<HTMLDialogElement>(null)
   const [current, setCurrent] = useState(preferences)
   const [saved, setSaved] = useState(false)
+  const [servers, setServers] = useState<LspServerInfo[]>([])
+  const [busyServer, setBusyServer] = useState<{
+    id: ManagedServerId
+    action: 'install' | 'uninstall'
+  } | null>(null)
+  const [serverFeedback, setServerFeedback] = useState<string | null>(null)
   const t = locale.t.bind(locale)
+
+  const refreshServers = useCallback(async () => {
+    const result = await lspListServers()
+    if (result.ok) {
+      setServers(result.value)
+    }
+  }, [])
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -25,11 +45,54 @@ export function Settings({
     if (open && !dialog.open) {
       setCurrent(preferences)
       setSaved(false)
+      setServerFeedback(null)
       dialog.showModal()
+      void refreshServers()
     } else if (!open && dialog.open) {
       dialog.close()
     }
-  }, [open, preferences])
+  }, [open, preferences, refreshServers])
+
+  const handleInstall = async (id: ManagedServerId) => {
+    setBusyServer({ id, action: 'install' })
+    setServerFeedback(null)
+    try {
+      const result = await lspInstallServer(id)
+      if (!result.ok) {
+        setServerFeedback(t(`error.${result.error}`))
+        return
+      }
+      const value = result.value
+      if (value.outcome === 'installed') {
+        await reopenLspTabsForLanguages(value.server.languages)
+      } else if (value.outcome === 'manual') {
+        setServerFeedback(
+          value.command
+            ? t('problems.manualInstall', { command: value.command })
+            : `${t('problems.manualInstallGuide')} (${value.url})`
+        )
+      } else {
+        setServerFeedback(value.message)
+      }
+      await refreshServers()
+    } finally {
+      setBusyServer(null)
+    }
+  }
+
+  const handleUninstall = async (id: ManagedServerId) => {
+    setBusyServer({ id, action: 'uninstall' })
+    setServerFeedback(null)
+    try {
+      const result = await lspUninstallServer(id)
+      if (!result.ok) {
+        setServerFeedback(t(`error.${result.error}`))
+      }
+      await refreshServers()
+    } finally {
+      setBusyServer(null)
+    }
+  }
 
   const patch = (properties: Partial<Preferences>) => {
     setCurrent((previous) => ({ ...previous, ...properties }))
@@ -179,6 +242,92 @@ export function Settings({
           </button>
         </div>
       </form>
+      <section className="settings-section" aria-labelledby="lsp-settings-title">
+        <div className="settings-section-header">
+          <div>
+            <h3 id="lsp-settings-title">{t('lsp.title')}</h3>
+            <p className="settings-section-desc">{t('lsp.description')}</p>
+          </div>
+          <IconButton
+            label={t('lsp.refresh')}
+            onClick={() => void refreshServers()}
+          >
+            <RefreshCw size={14} />
+          </IconButton>
+        </div>
+        {serverFeedback && (
+          <div className="lsp-server-feedback" role="status">
+            {serverFeedback}
+          </div>
+        )}
+        <ul className="lsp-server-list">
+          {servers.map((server) => {
+            const isInstalling =
+              busyServer?.id === server.id && busyServer.action === 'install'
+            const isUninstalling =
+              busyServer?.id === server.id && busyServer.action === 'uninstall'
+            return (
+              <li key={server.id} className="lsp-server-row">
+                <div className="lsp-server-info">
+                  <span className="lsp-server-name">
+                    {t(`lsp.servers.${server.id}`)}
+                  </span>
+                  <span className={`lsp-server-badge is-${server.source}`}>
+                    {t(`lsp.status.${server.source}`)}
+                  </span>
+                </div>
+                <div className="lsp-server-actions">
+                  {server.source === 'not_installed' &&
+                    server.autoInstallable && (
+                      <button
+                        type="button"
+                        className="button"
+                        disabled={busyServer !== null}
+                        onClick={() => void handleInstall(server.id)}
+                      >
+                        <Download size={12} />
+                        {isInstalling
+                          ? t('lsp.installing')
+                          : t('lsp.install')}
+                      </button>
+                    )}
+                  {server.source === 'not_installed' &&
+                    !server.autoInstallable && (
+                      <button
+                        type="button"
+                        className="button"
+                        onClick={() =>
+                          setServerFeedback(
+                            server.guideCommand
+                              ? t('problems.manualInstall', {
+                                  command: server.guideCommand
+                                })
+                              : `${t('problems.manualInstallGuide')} (${server.guideUrl})`
+                          )
+                        }
+                      >
+                        {t('lsp.guide')}
+                      </button>
+                    )}
+                  {server.canUninstall && (
+                    <button
+                      type="button"
+                      className="button"
+                      disabled={busyServer !== null}
+                      onClick={() => void handleUninstall(server.id)}
+                    >
+                      <Trash2 size={12} />
+                      {isUninstalling
+                        ? t('lsp.uninstalling')
+                        : t('lsp.uninstall')}
+                    </button>
+                  )}
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      </section>
     </dialog>
   )
 }

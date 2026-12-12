@@ -42,6 +42,9 @@ const subscriptions = Promise.all([
     setSession((state) => ({
       lspStatus: { ...state.lspStatus, [status.language]: status }
     }))
+    void import('../features/editors').then(({ handleLspStatusChange }) =>
+      handleLspStatusChange(status.language, status.state)
+    )
   })
 ])
 

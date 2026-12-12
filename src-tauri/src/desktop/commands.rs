@@ -434,6 +434,8 @@ pub async fn lsp(
         let label = window.label().to_string();
         let workspace = lock(&session.files)?.root.clone();
 
+        let app_data_dir = app.path().app_data_dir().ok();
+
         match request {
             crate::lsp::LspRequest::Ensure { language } => {
                 let status = session
@@ -442,8 +444,38 @@ pub async fn lsp(
                 Ok(crate::lsp::LspResponse::Status(status))
             }
             crate::lsp::LspRequest::Status { language } => {
-                let status = session.lsp.status(workspace.as_deref(), language);
+                let status = session.lsp.status(
+                    app_data_dir.as_deref(),
+                    workspace.as_deref(),
+                    language,
+                );
                 Ok(crate::lsp::LspResponse::Status(status))
+            }
+            crate::lsp::LspRequest::ListServers => {
+                let servers = session
+                    .lsp
+                    .list_servers(app_data_dir.as_deref(), workspace.as_deref());
+                Ok(crate::lsp::LspResponse::Servers(servers))
+            }
+            crate::lsp::LspRequest::InstallServer { id } => {
+                let result = session.lsp.install_server(
+                    &app,
+                    &label,
+                    app_data_dir.as_deref(),
+                    workspace.as_deref(),
+                    id,
+                );
+                Ok(crate::lsp::LspResponse::Install(result))
+            }
+            crate::lsp::LspRequest::UninstallServer { id } => {
+                let server = session.lsp.uninstall_server(
+                    &app,
+                    &label,
+                    app_data_dir.as_deref(),
+                    workspace.as_deref(),
+                    id,
+                )?;
+                Ok(crate::lsp::LspResponse::Servers(vec![server]))
             }
             crate::lsp::LspRequest::DidOpen {
                 path,
