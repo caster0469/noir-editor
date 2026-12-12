@@ -1,11 +1,18 @@
 import { redo, undo } from '@codemirror/commands'
+import { syntaxTree } from '@codemirror/language'
 import { setDiagnostics } from '@codemirror/lint'
 import { openSearchPanel } from '@codemirror/search'
 import { EditorSelection, EditorState } from '@codemirror/state'
 import type { StateEffect } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
-import type { Document, LspDiagnostic } from '../../../shared/ipc'
+import type {
+  Document,
+  LanguageServerKind,
+  LspDiagnostic,
+  LspState
+} from '../../../shared/ipc'
 import type { Preferences } from '../../../shared/settings'
+import { locale } from '../locales'
 import { session, setSession, patchTab } from '../stores/session'
 import { sameContent, syncEndings } from '../stores/tabs'
 import {
@@ -17,7 +24,13 @@ import {
   preferencesCompartment
 } from './editor-state'
 import { loadLanguage } from './languages'
-import { scheduleLspChange, toCodeMirrorDiagnostics } from './lsp'
+import {
+  collectSyntaxDiagnostics,
+  isLspActiveForPath,
+  lspLanguageForPath,
+  scheduleLspChange,
+  toCodeMirrorDiagnostics
+} from './lsp'
 
 const states = new Map<number, EditorState>()
 const editorViewListeners = new Set<() => void>()
@@ -45,6 +58,56 @@ function updateCursor(state: EditorState) {
     setSession({ cursor: { line: line.number, column } })
 }
 
+function sameDiagnostics(
+  a: readonly LspDiagnostic[] | undefined,
+  b: readonly LspDiagnostic[]
+): boolean {
+  const left = a ?? []
+  if (left.length !== b.length) return false
+  for (let i = 0; i < left.length; i++) {
+    const x = left[i]!
+    const y = b[i]!
+    if (
+      x.severity !== y.severity ||
+      x.source !== y.source ||
+      x.message !== y.message ||
+      x.range.start.line !== y.range.start.line ||
+      x.range.start.character !== y.range.start.character ||
+      x.range.end.line !== y.range.end.line ||
+      x.range.end.character !== y.range.end.character
+    ) {
+      return false
+    }
+  }
+  return true
+}
+
+function syncFallbackDiagnostics(
+  path: string,
+  state: EditorState,
+  deferDispatch: boolean
+) {
+  if (isLspActiveForPath(path)) return
+  const diagnostics = collectSyntaxDiagnostics(
+    state,
+    locale.t('problems.syntaxError')
+  )
+  const existing = session().diagnostics[path]
+  if (!sameDiagnostics(existing, diagnostics)) {
+    setSession((current) => {
+      const next = { ...current.diagnostics }
+      if (diagnostics.length > 0) next[path] = diagnostics
+      else delete next[path]
+      return { diagnostics: next }
+    })
+  }
+  if (deferDispatch) {
+    queueMicrotask(() => applyDiagnostics(path, diagnostics))
+  } else {
+    applyDiagnostics(path, diagnostics)
+  }
+}
+
 const listener = EditorView.updateListener.of((update) => {
   if (displayed === null) return
   states.set(displayed, update.state)
@@ -64,6 +127,13 @@ const listener = EditorView.updateListener.of((update) => {
         return { ...next, dirty, lineCount: update.state.doc.lines }
       })
     }
+  }
+  if (
+    previous &&
+    (update.docChanged ||
+      syntaxTree(update.startState) !== syntaxTree(update.state))
+  ) {
+    syncFallbackDiagnostics(previous.file.path, update.state, true)
   }
   updateCursor(update.state)
   if (update.docChanged || update.geometryChanged || update.viewportChanged) {
@@ -221,10 +291,42 @@ export function replaceState(id: number, file: Document) {
 async function updateLanguage(id: number, name: string) {
   try {
     const language = await loadLanguage(name)
-    if (session().tabs.find((tab) => tab.id === id)?.file.name !== name) return
+    const tab = session().tabs.find((entry) => entry.id === id)
+    if (tab?.file.name !== name) return
     reconfigure(id, [languageCompartment.reconfigure(language)])
+    const current = displayed === id && view ? view.state : states.get(id)
+    if (current && !isLspActiveForPath(tab.file.path)) {
+      syncFallbackDiagnostics(tab.file.path, current, false)
+    }
   } catch {
     setSession({ error: 'io' })
+  }
+}
+
+export function handleLspStatusChange(
+  language: LanguageServerKind,
+  state: LspState
+) {
+  for (const tab of session().tabs) {
+    const target = lspLanguageForPath(tab.file.path)
+    if (!target || target.language !== language) continue
+    if (state === 'running') {
+      const existing = session().diagnostics[tab.file.path]
+      if (existing?.length && existing.every((d) => d.source === 'syntax')) {
+        setSession((current) => {
+          const next = { ...current.diagnostics }
+          delete next[tab.file.path]
+          return { diagnostics: next }
+        })
+        applyDiagnostics(tab.file.path, [])
+      }
+    } else {
+      const tabState =
+        displayed === tab.id && view ? view.state : states.get(tab.id)
+      if (tabState) {
+        syncFallbackDiagnostics(tab.file.path, tabState, false)
+      }
+    }
   }
 }
 

@@ -18,7 +18,7 @@ use std::{
     thread::{self, JoinHandle},
     time::Duration,
 };
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use url::Url;
 
 const MAX_CONTENT_LENGTH: usize = 32 * 1024 * 1024;
@@ -210,6 +210,128 @@ pub struct LspLocation {
     pub column: u32,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, Hash, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum ManagedServerId {
+    Typescript,
+    Web,
+    Python,
+    Rust,
+    Go,
+    Java,
+}
+
+impl ManagedServerId {
+    pub const ALL: &'static [Self] = &[
+        Self::Typescript,
+        Self::Web,
+        Self::Python,
+        Self::Rust,
+        Self::Go,
+        Self::Java,
+    ];
+
+    pub fn dir_name(self) -> &'static str {
+        match self {
+            Self::Typescript => "typescript",
+            Self::Web => "web",
+            Self::Python => "python",
+            Self::Rust => "rust",
+            Self::Go => "go",
+            Self::Java => "java",
+        }
+    }
+
+    pub fn languages(self) -> &'static [LanguageServerKind] {
+        match self {
+            Self::Typescript => &[LanguageServerKind::TypeScript],
+            Self::Web => &[
+                LanguageServerKind::Html,
+                LanguageServerKind::Css,
+                LanguageServerKind::Json,
+            ],
+            Self::Python => &[LanguageServerKind::Python],
+            Self::Rust => &[LanguageServerKind::Rust],
+            Self::Go => &[LanguageServerKind::Go],
+            Self::Java => &[LanguageServerKind::Java],
+        }
+    }
+
+    pub fn npm_packages(self) -> Option<&'static [&'static str]> {
+        match self {
+            Self::Typescript => Some(&["typescript-language-server", "typescript"]),
+            Self::Web => Some(&["vscode-langservers-extracted"]),
+            Self::Python => Some(&["pyright"]),
+            Self::Rust | Self::Go | Self::Java => None,
+        }
+    }
+
+    pub fn guide_url(self) -> &'static str {
+        match self {
+            Self::Typescript => {
+                "https://github.com/typescript-language-server/typescript-language-server"
+            }
+            Self::Web => "https://github.com/hrsh7th/vscode-langservers-extracted",
+            Self::Python => "https://github.com/microsoft/pyright",
+            Self::Rust => "https://rust-analyzer.github.io/",
+            Self::Go => "https://pkg.go.dev/golang.org/x/tools/gopls",
+            Self::Java => "https://github.com/eclipse-jdtls/eclipse.jdt.ls",
+        }
+    }
+
+    pub fn guide_command(self) -> Option<&'static str> {
+        match self {
+            Self::Typescript => Some("npm install -g typescript-language-server typescript"),
+            Self::Web => Some("npm install -g vscode-langservers-extracted"),
+            Self::Python => Some("npm install -g pyright"),
+            Self::Rust => Some("rustup component add rust-analyzer"),
+            Self::Go => Some("go install golang.org/x/tools/gopls@latest"),
+            Self::Java => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ServerInstallSource {
+    NotInstalled,
+    Managed,
+    System,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LspServerInfo {
+    pub id: ManagedServerId,
+    pub languages: Vec<LanguageServerKind>,
+    pub source: ServerInstallSource,
+    pub manageable: bool,
+    pub auto_installable: bool,
+    pub can_uninstall: bool,
+    pub executable: Option<String>,
+    pub running: bool,
+    pub guide_url: String,
+    pub guide_command: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "outcome", rename_all = "camelCase")]
+pub enum LspInstallResult {
+    Installed {
+        server: LspServerInfo,
+    },
+    Manual {
+        server: LspServerInfo,
+        url: String,
+        command: Option<String>,
+        message: String,
+    },
+    Failed {
+        server: LspServerInfo,
+        message: String,
+    },
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "operation", rename_all = "camelCase", deny_unknown_fields)]
 pub enum LspRequest {
@@ -218,6 +340,13 @@ pub enum LspRequest {
     },
     Status {
         language: LanguageServerKind,
+    },
+    ListServers,
+    InstallServer {
+        id: ManagedServerId,
+    },
+    UninstallServer {
+        id: ManagedServerId,
     },
     #[serde(rename_all = "camelCase")]
     DidOpen {
@@ -265,6 +394,8 @@ pub enum LspRequest {
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
 pub enum LspResponse {
     Status(LspStatus),
+    Servers(Vec<LspServerInfo>),
+    Install(LspInstallResult),
     Completion(Vec<LspCompletionItem>),
     Hover(Option<LspHover>),
     Definition(Option<LspLocation>),
@@ -312,7 +443,10 @@ impl LspManager {
             }
         }
 
-        let Some((executable, args)) = resolve_server_candidate(workspace, language) else {
+        let app_data_dir = app.path().app_data_dir().ok();
+        let Some((executable, args)) =
+            resolve_server_candidate(app_data_dir.as_deref(), workspace, language)
+        else {
             let status = LspStatus::not_installed(language);
             let _ = windows::emit(app, label, Notification::LspStatus(status.clone()));
             return status;
@@ -348,7 +482,12 @@ impl LspManager {
         status
     }
 
-    pub fn status(&self, workspace: Option<&Path>, language: LanguageServerKind) -> LspStatus {
+    pub fn status(
+        &self,
+        app_data_dir: Option<&Path>,
+        workspace: Option<&Path>,
+        language: LanguageServerKind,
+    ) -> LspStatus {
         if let Some(client) = self
             .servers
             .lock()
@@ -358,11 +497,267 @@ impl LspManager {
         {
             return client.status();
         }
-        if resolve_server_candidate(workspace, language).is_none() {
+        if resolve_server_candidate(app_data_dir, workspace, language).is_none() {
             LspStatus::not_installed(language)
         } else {
             LspStatus::stopped(language)
         }
+    }
+
+    pub fn list_servers(
+        &self,
+        app_data_dir: Option<&Path>,
+        workspace: Option<&Path>,
+    ) -> Vec<LspServerInfo> {
+        ManagedServerId::ALL
+            .iter()
+            .map(|&id| self.server_info(app_data_dir, workspace, id))
+            .collect()
+    }
+
+    pub fn server_info(
+        &self,
+        app_data_dir: Option<&Path>,
+        workspace: Option<&Path>,
+        id: ManagedServerId,
+    ) -> LspServerInfo {
+        let mut source = ServerInstallSource::NotInstalled;
+        let mut executable = None;
+        let mut running = false;
+
+        let map = self.servers.lock().unwrap_or_else(|p| p.into_inner());
+        for &lang in id.languages() {
+            if let Some(client) = map.get(&lang) {
+                let st = client.status();
+                if matches!(st.state, LspState::Running | LspState::Starting) {
+                    running = true;
+                }
+            }
+            if let Some((path, _, found_source)) =
+                resolve_server_with_source(app_data_dir, workspace, lang)
+            {
+                if executable.is_none() {
+                    executable = Some(path.to_string_lossy().into_owned());
+                }
+                if found_source == ServerInstallSource::Managed
+                    || source == ServerInstallSource::NotInstalled
+                {
+                    source = found_source;
+                }
+            }
+        }
+        drop(map);
+
+        let managed_dir_exists = managed_server_dir(app_data_dir, id)
+            .map(|dir| dir.is_dir())
+            .unwrap_or(false);
+        if managed_dir_exists && source == ServerInstallSource::NotInstalled {
+            source = ServerInstallSource::Managed;
+        }
+
+        let has_npm = id.npm_packages().is_some();
+        let has_rustup =
+            id == ManagedServerId::Rust && resolve_binary_in_path("rustup").is_some();
+        let auto_installable = has_npm || has_rustup;
+        let manageable = has_npm || id == ManagedServerId::Rust || managed_dir_exists;
+        let can_uninstall = managed_dir_exists && source == ServerInstallSource::Managed;
+
+        LspServerInfo {
+            id,
+            languages: id.languages().to_vec(),
+            source,
+            manageable,
+            auto_installable,
+            can_uninstall,
+            executable,
+            running,
+            guide_url: id.guide_url().to_string(),
+            guide_command: id.guide_command().map(ToOwned::to_owned),
+        }
+    }
+
+    pub fn install_server(
+        &self,
+        app: &AppHandle,
+        label: &str,
+        app_data_dir: Option<&Path>,
+        workspace: Option<&Path>,
+        id: ManagedServerId,
+    ) -> LspInstallResult {
+        if let Some(packages) = id.npm_packages() {
+            let Some(npm) = resolve_binary_in_path("npm") else {
+                let server = self.server_info(app_data_dir, workspace, id);
+                return LspInstallResult::Manual {
+                    server,
+                    url: id.guide_url().to_string(),
+                    command: id.guide_command().map(ToOwned::to_owned),
+                    message: "npm was not found in PATH.".to_string(),
+                };
+            };
+
+            let Some(target_dir) = managed_server_dir(app_data_dir, id) else {
+                let server = self.server_info(app_data_dir, workspace, id);
+                return LspInstallResult::Failed {
+                    server,
+                    message: "Could not resolve Noir application data directory.".to_string(),
+                };
+            };
+
+            if let Err(error) = std::fs::create_dir_all(&target_dir) {
+                let server = self.server_info(app_data_dir, workspace, id);
+                return LspInstallResult::Failed {
+                    server,
+                    message: format!("Failed to create server directory: {error}"),
+                };
+            }
+
+            let mut command = Command::new(&npm);
+            clean_npm_env(&mut command);
+            command
+                .arg("install")
+                .arg("--prefix")
+                .arg(&target_dir)
+                .arg("--no-audit")
+                .arg("--no-fund")
+                .args(packages)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                command.creation_flags(CREATE_NO_WINDOW);
+            }
+
+            match command.output() {
+                Ok(output) if output.status.success() => {
+                    for &lang in id.languages() {
+                        self.ensure(app, label, workspace, lang);
+                    }
+                    let server = self.server_info(app_data_dir, workspace, id);
+                    return LspInstallResult::Installed { server };
+                }
+                Ok(output) => {
+                    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+                    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                    let detail = if !stderr.is_empty() { stderr } else { stdout };
+                    let server = self.server_info(app_data_dir, workspace, id);
+                    return LspInstallResult::Failed {
+                        server,
+                        message: if detail.is_empty() {
+                            format!("npm install exited with status {}", output.status)
+                        } else {
+                            detail
+                        },
+                    };
+                }
+                Err(error) => {
+                    let server = self.server_info(app_data_dir, workspace, id);
+                    return LspInstallResult::Failed {
+                        server,
+                        message: format!("Failed to run npm install: {error}"),
+                    };
+                }
+            }
+        }
+
+        if id == ManagedServerId::Rust
+            && let Some(rustup) = resolve_binary_in_path("rustup")
+        {
+            let mut command = Command::new(&rustup);
+            command
+                .args(["component", "add", "rust-analyzer"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                command.creation_flags(CREATE_NO_WINDOW);
+            }
+
+            match command.output() {
+                Ok(output) if output.status.success() => {
+                    for &lang in id.languages() {
+                        self.ensure(app, label, workspace, lang);
+                    }
+                    let server = self.server_info(app_data_dir, workspace, id);
+                    return LspInstallResult::Installed { server };
+                }
+                Ok(output) => {
+                    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+                    let server = self.server_info(app_data_dir, workspace, id);
+                    return LspInstallResult::Failed {
+                        server,
+                        message: if stderr.is_empty() {
+                            format!("rustup exited with status {}", output.status)
+                        } else {
+                            stderr
+                        },
+                    };
+                }
+                Err(error) => {
+                    let server = self.server_info(app_data_dir, workspace, id);
+                    return LspInstallResult::Failed {
+                        server,
+                        message: format!("Failed to run rustup: {error}"),
+                    };
+                }
+            }
+        }
+
+        let server = self.server_info(app_data_dir, workspace, id);
+        LspInstallResult::Manual {
+            server,
+            url: id.guide_url().to_string(),
+            command: id.guide_command().map(ToOwned::to_owned),
+            message: "Automatic installation is not available for this language server."
+                .to_string(),
+        }
+    }
+
+    pub fn uninstall_server(
+        &self,
+        app: &AppHandle,
+        label: &str,
+        app_data_dir: Option<&Path>,
+        workspace: Option<&Path>,
+        id: ManagedServerId,
+    ) -> Result<LspServerInfo> {
+        let mut to_stop = Vec::new();
+        {
+            let mut map = self.servers.lock().unwrap_or_else(|p| p.into_inner());
+            for &lang in id.languages() {
+                if let Some(client) = map.remove(&lang) {
+                    to_stop.push((lang, client));
+                }
+            }
+        }
+        for (_, client) in to_stop {
+            client.shutdown();
+        }
+
+        if let Some(target_dir) = managed_server_dir(app_data_dir, id)
+            && let Ok(meta) = std::fs::symlink_metadata(&target_dir)
+        {
+            if meta.file_type().is_symlink() {
+                return Err(Error::Link);
+            }
+            if meta.is_dir() {
+                std::fs::remove_dir_all(&target_dir).map_err(|_| Error::Io)?;
+            }
+        }
+
+        for &lang in id.languages() {
+            let status = self.status(app_data_dir, workspace, lang);
+            let _ = windows::emit(app, label, Notification::LspStatus(status));
+        }
+
+        Ok(self.server_info(app_data_dir, workspace, id))
     }
 
     pub fn did_open(
@@ -1224,38 +1619,31 @@ fn path_to_uri(path: &Path) -> Result<String> {
         .map_err(|_| Error::Invalid)
 }
 
-pub fn resolve_server_candidate(
-    workspace: Option<&Path>,
-    language: LanguageServerKind,
-) -> Option<(PathBuf, &'static [&'static str])> {
-    for candidate in language.candidates() {
-        if let Some(path) = resolve_server_binary(workspace, candidate.binary) {
-            return Some((path, candidate.args));
-        }
-    }
-    None
+fn managed_lsp_root(app_data_dir: Option<&Path>) -> Option<PathBuf> {
+    app_data_dir.map(|dir| dir.join("lsp"))
 }
 
-pub fn resolve_server_binary(workspace: Option<&Path>, binary: &str) -> Option<PathBuf> {
+fn managed_server_dir(app_data_dir: Option<&Path>, id: ManagedServerId) -> Option<PathBuf> {
+    managed_lsp_root(app_data_dir).map(|root| root.join(id.dir_name()))
+}
+
+fn binary_candidates(binary: &str) -> Vec<String> {
     #[cfg(windows)]
-    let candidates = [
-        format!("{binary}.cmd"),
-        format!("{binary}.exe"),
-        binary.to_string(),
-    ];
-    #[cfg(not(windows))]
-    let candidates = [binary.to_string()];
-
-    if let Some(root) = workspace {
-        let local_bin = root.join("node_modules").join(".bin");
-        for name in &candidates {
-            let candidate = local_bin.join(name);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
+    {
+        vec![
+            format!("{binary}.cmd"),
+            format!("{binary}.exe"),
+            binary.to_string(),
+        ]
     }
+    #[cfg(not(windows))]
+    {
+        vec![binary.to_string()]
+    }
+}
 
+fn resolve_binary_in_path(binary: &str) -> Option<PathBuf> {
+    let candidates = binary_candidates(binary);
     let path_var = env::var_os("PATH")?;
     for dir in env::split_paths(&path_var) {
         for name in &candidates {
@@ -1265,8 +1653,88 @@ pub fn resolve_server_binary(workspace: Option<&Path>, binary: &str) -> Option<P
             }
         }
     }
-
     None
+}
+
+fn clean_npm_env(command: &mut Command) {
+    for (key, _) in env::vars_os() {
+        let lower = key.to_string_lossy().to_ascii_lowercase();
+        if lower.starts_with("npm_config_")
+            || lower.starts_with("npm_lifecycle_")
+            || lower.starts_with("npm_package_")
+            || matches!(
+                lower.as_str(),
+                "npm_execpath" | "npm_command" | "npm_node_execpath" | "pnpm_script_src_dir"
+            )
+        {
+            command.env_remove(&key);
+        }
+    }
+}
+
+fn resolve_server_with_source(
+    app_data_dir: Option<&Path>,
+    workspace: Option<&Path>,
+    language: LanguageServerKind,
+) -> Option<(PathBuf, &'static [&'static str], ServerInstallSource)> {
+    for candidate in language.candidates() {
+        if let Some((path, source)) =
+            resolve_server_binary_with_source(app_data_dir, workspace, candidate.binary)
+        {
+            return Some((path, candidate.args, source));
+        }
+    }
+    None
+}
+
+pub fn resolve_server_candidate(
+    app_data_dir: Option<&Path>,
+    workspace: Option<&Path>,
+    language: LanguageServerKind,
+) -> Option<(PathBuf, &'static [&'static str])> {
+    resolve_server_with_source(app_data_dir, workspace, language)
+        .map(|(path, args, _)| (path, args))
+}
+
+fn resolve_server_binary_with_source(
+    app_data_dir: Option<&Path>,
+    workspace: Option<&Path>,
+    binary: &str,
+) -> Option<(PathBuf, ServerInstallSource)> {
+    let candidates = binary_candidates(binary);
+
+    // 1. Workspace node_modules/.bin
+    if let Some(root) = workspace {
+        let local_bin = root.join("node_modules").join(".bin");
+        for name in &candidates {
+            let candidate = local_bin.join(name);
+            if candidate.is_file() {
+                return Some((candidate, ServerInstallSource::System));
+            }
+        }
+    }
+
+    // 2. Noir managed directory (app_data_dir/lsp/<server-id>)
+    if let Some(lsp_root) = managed_lsp_root(app_data_dir) {
+        for &id in ManagedServerId::ALL {
+            let server_dir = lsp_root.join(id.dir_name());
+            for bin_dir in [
+                server_dir.join("node_modules").join(".bin"),
+                server_dir.join("bin"),
+                server_dir,
+            ] {
+                for name in &candidates {
+                    let candidate = bin_dir.join(name);
+                    if candidate.is_file() {
+                        return Some((candidate, ServerInstallSource::Managed));
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Global PATH
+    resolve_binary_in_path(binary).map(|path| (path, ServerInstallSource::System))
 }
 
 fn write_message<W: Write>(writer: &mut W, value: &Value) -> std::io::Result<()> {

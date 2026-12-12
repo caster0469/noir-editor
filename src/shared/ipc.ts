@@ -535,9 +535,46 @@ export type LspLocation = {
   column: number
 }
 
+export type ManagedServerId =
+  | 'typescript'
+  | 'web'
+  | 'python'
+  | 'rust'
+  | 'go'
+  | 'java'
+
+export type ServerInstallSource = 'not_installed' | 'managed' | 'system'
+
+export type LspServerInfo = {
+  id: ManagedServerId
+  languages: LanguageServerKind[]
+  source: ServerInstallSource
+  manageable: boolean
+  autoInstallable: boolean
+  canUninstall: boolean
+  executable: string | null
+  running: boolean
+  guideUrl: string
+  guideCommand: string | null
+}
+
+export type LspInstallResult =
+  | { outcome: 'installed'; server: LspServerInfo }
+  | {
+      outcome: 'manual'
+      server: LspServerInfo
+      url: string
+      command: string | null
+      message: string
+    }
+  | { outcome: 'failed'; server: LspServerInfo; message: string }
+
 export type LspRequest =
   | { operation: 'ensure'; language: LanguageServerKind }
   | { operation: 'status'; language: LanguageServerKind }
+  | { operation: 'listServers' }
+  | { operation: 'installServer'; id: ManagedServerId }
+  | { operation: 'uninstallServer'; id: ManagedServerId }
   | { operation: 'didOpen'; path: string; languageId: string; text: string }
   | { operation: 'didChange'; path: string; languageId: string; text: string }
   | { operation: 'didSave'; path: string; text: string | null }
@@ -549,6 +586,8 @@ export type LspRequest =
 
 export type LspResponse =
   | { type: 'status'; value: LspStatus }
+  | { type: 'servers'; value: LspServerInfo[] }
+  | { type: 'install'; value: LspInstallResult }
   | { type: 'completion'; value: LspCompletionItem[] }
   | { type: 'hover'; value: LspHover | null }
   | { type: 'definition'; value: LspLocation | null }

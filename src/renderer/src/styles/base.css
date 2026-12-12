@@ -2322,12 +2322,38 @@ svg {
 .problems-notice {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 6px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--sidebar);
   color: var(--secondary);
   font-size: 12px;
+}
+.problems-notice-text {
+  flex: 1;
+  min-width: 180px;
+}
+.problems-notice-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.problems-install-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  padding: 3px 8px;
+}
+.problems-feedback {
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--sidebar);
+  color: var(--secondary);
+  font-size: 11px;
+  word-break: break-word;
 }
 .problems-empty {
   padding: 16px 14px;

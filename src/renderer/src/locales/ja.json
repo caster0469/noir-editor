@@ -290,7 +290,37 @@
     "title": "問題",
     "hide": "問題を隠す",
     "empty": "問題は検出されませんでした。",
-    "notInstalled": "TypeScript 言語サーバー（typescript-language-server）がインストールされていません。"
+    "notInstalled": "TypeScript 言語サーバー（typescript-language-server）がインストールされていません。",
+    "syntaxError": "構文エラー",
+    "serverNotInstalled": "{{server}} 言語サーバーが未導入です。",
+    "installServer": "インストール",
+    "installWebBundle": "Web 基本セットを導入",
+    "installing": "導入中…",
+    "manualInstall": "手動での導入が必要です: {{command}}",
+    "manualInstallGuide": "手動での導入が必要です。公式案内を確認してください。"
+  },
+  "lsp": {
+    "title": "言語サーバー",
+    "description": "sudo なしで Noir 専用領域に言語サーバーを導入・削除できます。",
+    "refresh": "更新",
+    "install": "インストール",
+    "uninstall": "アンインストール",
+    "installing": "導入中…",
+    "uninstalling": "削除中…",
+    "guide": "導入案内",
+    "status": {
+      "not_installed": "未導入",
+      "managed": "導入済み (Noir)",
+      "system": "導入済み (システム)"
+    },
+    "servers": {
+      "typescript": "TypeScript / JavaScript",
+      "web": "Web (HTML / CSS / JSON)",
+      "python": "Python (Pyright)",
+      "rust": "Rust (rust-analyzer)",
+      "go": "Go (gopls)",
+      "java": "Java (jdtls)"
+    }
   },
   "format": {
     "action": "フォーマット",
