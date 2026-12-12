@@ -8,6 +8,8 @@ const MAX_LINE_PITCH = 3
 const MIN_SLIDER_HEIGHT = 14
 const PAD_X = 6
 const RIGHT_GUTTER = 6
+const MARKER_WIDTH = 5
+const MIN_MARKER_HEIGHT = 3
 const MAX_SAMPLE_CHARS = 100
 
 type MinimapProps = {
@@ -22,6 +24,27 @@ type LayoutMetrics = {
   sliderTop: number
   sliderHeight: number
   maxScroll: number
+}
+
+type DiagnosticSpan = {
+  y: number
+  height: number
+}
+
+function mergeSpans(spans: DiagnosticSpan[]): DiagnosticSpan[] {
+  if (spans.length <= 1) return spans
+  const sorted = [...spans].sort((a, b) => a.y - b.y)
+  const merged: DiagnosticSpan[] = []
+  for (const current of sorted) {
+    const last = merged[merged.length - 1]
+    if (last && current.y <= last.y + last.height) {
+      last.height =
+        Math.max(last.y + last.height, current.y + current.height) - last.y
+    } else {
+      merged.push({ y: current.y, height: current.height })
+    }
+  }
+  return merged
 }
 
 function measureLineSpan(
@@ -101,9 +124,12 @@ export function Minimap({ tabId, diagnostics, theme, tabSize }: MinimapProps) {
     const textColor =
       styles.getPropertyValue('--text').trim() ||
       (theme === 'light' ? '#1f2328' : '#d4d4d4')
-    const errorColor = styles.getPropertyValue('--error').trim() || '#e6a0a0'
+    const errorColor =
+      styles.getPropertyValue('--minimap-error').trim() ||
+      (theme === 'light' ? '#d32f2f' : '#f14c4c')
     const warningColor =
-      styles.getPropertyValue('--warning').trim() || '#dec19c'
+      styles.getPropertyValue('--minimap-warning').trim() ||
+      (theme === 'light' ? '#c27803' : '#e5b54c')
 
     const doc = view.state.doc
     const totalLines = Math.max(1, doc.lines)
@@ -145,28 +171,67 @@ export function Minimap({ tabId, diagnostics, theme, tabSize }: MinimapProps) {
     }
 
     if (diagnostics?.length) {
-      const markerRows = new Map<number, 'error' | 'warning'>()
+      const warningSpans: DiagnosticSpan[] = []
+      const errorSpans: DiagnosticSpan[] = []
+
       for (const diag of diagnostics) {
         if (diag.severity !== 'error' && diag.severity !== 'warning') continue
-        const lineIndex = Math.max(
+        const startLine = Math.max(
           0,
           Math.min(totalLines - 1, diag.range.start.line)
         )
-        const py = Math.round((lineIndex / totalLines) * contentHeight)
-        const existing = markerRows.get(py)
-        if (existing !== 'error') {
-          markerRows.set(py, diag.severity)
+        const rawEndLine =
+          diag.range.end.line > diag.range.start.line &&
+          diag.range.end.character === 0
+            ? diag.range.end.line - 1
+            : diag.range.end.line
+        const endLine = Math.max(
+          startLine,
+          Math.min(totalLines - 1, rawEndLine)
+        )
+
+        const rawStartY = (startLine / totalLines) * contentHeight
+        const rawEndY = ((endLine + 1) / totalLines) * contentHeight
+        const markerHeight = Math.max(MIN_MARKER_HEIGHT, rawEndY - rawStartY)
+        const y = Math.min(rawStartY, Math.max(0, height - markerHeight))
+
+        const span = { y, height: markerHeight }
+        if (diag.severity === 'error') {
+          errorSpans.push(span)
+        } else {
+          warningSpans.push(span)
         }
       }
 
-      const markerHeight = Math.max(2, Math.min(3, pitch))
-      for (const [py, severity] of markerRows) {
-        const color = severity === 'error' ? errorColor : warningColor
-        ctx.fillStyle = color
-        ctx.globalAlpha = 0.14
-        ctx.fillRect(0, py, width - 5, markerHeight)
-        ctx.globalAlpha = 0.92
-        ctx.fillRect(width - 5, py, 4, markerHeight)
+      const mergedWarnings = mergeSpans(warningSpans)
+      const mergedErrors = mergeSpans(errorSpans)
+
+      const bandAlpha = theme === 'light' ? 0.16 : 0.22
+      const markerAlpha = 0.95
+      const markerX = Math.max(0, width - MARKER_WIDTH)
+
+      ctx.fillStyle = warningColor
+      ctx.globalAlpha = bandAlpha
+      for (const span of mergedWarnings) {
+        ctx.fillRect(0, span.y, width, span.height)
+      }
+
+      ctx.fillStyle = errorColor
+      ctx.globalAlpha = bandAlpha
+      for (const span of mergedErrors) {
+        ctx.fillRect(0, span.y, width, span.height)
+      }
+
+      ctx.fillStyle = warningColor
+      ctx.globalAlpha = markerAlpha
+      for (const span of mergedWarnings) {
+        ctx.fillRect(markerX, span.y, MARKER_WIDTH, span.height)
+      }
+
+      ctx.fillStyle = errorColor
+      ctx.globalAlpha = markerAlpha
+      for (const span of mergedErrors) {
+        ctx.fillRect(markerX, span.y, MARKER_WIDTH, span.height)
       }
     }
 
