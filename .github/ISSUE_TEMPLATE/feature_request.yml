@@ -1,0 +1,19 @@
+name: Feature Request / 機能要望
+description: Suggest a new feature or improvement for Noir / Noir の新機能や改善を提案する
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Feature Summary / ほしい機能
+      description: Describe the feature or improvement you would like. / 追加・改善してほしい機能を簡潔に記載してください。
+    validations:
+      required: true
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Problem & Use Case / 解決したい課題・用途
+      description: What problem does this solve, and how would you use it? / どのような課題を解決したいか、どんな場面で使うか教えてください。
+    validations:
+      required: true

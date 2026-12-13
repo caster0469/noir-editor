@@ -1,0 +1,45 @@
+name: Bug Report / バグ報告
+description: Report a bug or unexpected behavior in Noir / Noir の不具合を報告する
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Noir Version / Noir バージョン
+      description: Version of Noir you are using / ご利用中の Noir バージョン
+      placeholder: "e.g. 0.2.0"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS
+      description: Operating system / ご利用中の OS
+      placeholder: "e.g. macOS, Windows, Linux"
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened? / 発生した現象
+      description: Describe the bug clearly and concisely. / 発生した問題と、本来期待していた動作を簡潔に記載してください。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce / 再現手順
+      description: Steps to reproduce the behavior. / 問題が発生するまでの手順を記載してください。
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error Logs & Screenshots / エラーログ・スクリーンショット
+      description: Paste any relevant error messages, logs, or screenshots if applicable. / エラーメッセージやスクリーンショットがあれば添付してください（任意）。
+    validations:
+      required: false

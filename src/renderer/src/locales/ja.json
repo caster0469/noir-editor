@@ -334,5 +334,10 @@
     "unsupported": "このファイル形式のフォーマットには対応していません。",
     "notInstalled": "フォーマッターが未導入です: {{tool}}",
     "syntaxError": "構文エラーのためフォーマットできません: {{message}}"
+  },
+  "feedback": {
+    "title": "フィードバック",
+    "reportBug": "バグを報告",
+    "requestFeature": "機能を要望"
   }
 }
