@@ -334,5 +334,10 @@
     "unsupported": "Formatting is not supported for this file type.",
     "notInstalled": "Formatter not installed: {{tool}}",
     "syntaxError": "Could not format: {{message}}"
+  },
+  "feedback": {
+    "title": "Feedback",
+    "reportBug": "Report a Bug",
+    "requestFeature": "Request a Feature"
   }
 }

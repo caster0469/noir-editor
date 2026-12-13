@@ -1,16 +1,26 @@
-import { Download, RefreshCw, Trash2, X } from 'lucide-react'
+import { Bug, Download, Lightbulb, RefreshCw, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { version as appVersion } from '../../../../package.json'
 import type { LspServerInfo, ManagedServerId } from '../../../shared/ipc'
 import type { Preferences } from '../../../shared/settings'
 import { run, updateSettings } from '../features/actions'
 import { reopenLspTabsForLanguages } from '../features/lsp'
 import { locale } from '../locales'
 import {
+  githubOpenPullRequestUrl,
   lspInstallServer,
   lspListServers,
   lspUninstallServer
 } from '../services/platform'
 import { IconButton } from './IconButton'
+
+function getOsName(): string {
+  const platform = navigator.platform || navigator.userAgent
+  if (/Mac|iPhone|iPad|iPod/i.test(platform)) return 'macOS'
+  if (/Win/i.test(platform)) return 'Windows'
+  if (/Linux/i.test(platform)) return 'Linux'
+  return 'Unknown'
+}
 
 export function Settings({
   open,
@@ -327,6 +337,45 @@ export function Settings({
             )
           })}
         </ul>
+      </section>
+      <section
+        className="settings-section"
+        aria-labelledby="feedback-settings-title"
+      >
+        <div className="settings-section-header">
+          <h3 id="feedback-settings-title">{t('feedback.title')}</h3>
+        </div>
+        <div className="settings-feedback-grid">
+          <button
+            type="button"
+            className="button settings-feedback-button"
+            onClick={() => {
+              const params = new URLSearchParams({
+                template: 'bug_report.yml',
+                version: appVersion,
+                os: getOsName()
+              })
+              void githubOpenPullRequestUrl(
+                `https://github.com/caster0469/noir-editor/issues/new?${params.toString()}`
+              )
+            }}
+          >
+            <Bug size={13} />
+            {t('feedback.reportBug')}
+          </button>
+          <button
+            type="button"
+            className="button settings-feedback-button"
+            onClick={() =>
+              void githubOpenPullRequestUrl(
+                'https://github.com/caster0469/noir-editor/issues/new?template=feature_request.yml'
+              )
+            }
+          >
+            <Lightbulb size={13} />
+            {t('feedback.requestFeature')}
+          </button>
+        </div>
       </section>
     </dialog>
   )
