@@ -21,6 +21,8 @@ pub fn run() -> tauri::Result<()> {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             commands::noir,
             commands::subscribe,
@@ -37,7 +39,8 @@ pub fn run() -> tauri::Result<()> {
             commands::lsp,
             commands::format_code,
             commands::prettier_status,
-            commands::install_prettier
+            commands::install_prettier,
+            commands::updater_environment
         ])
         .setup(|app| {
             let path = app.path().app_config_dir()?.join("settings.json");

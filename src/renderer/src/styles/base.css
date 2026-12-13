@@ -882,6 +882,35 @@ svg {
   gap: 6px;
   width: 100%;
 }
+.settings-update-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.settings-update-status {
+  color: var(--secondary);
+  font-size: 12px;
+}
+.settings-update-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.settings-update-progress {
+  margin-top: 8px;
+  height: 4px;
+  width: 100%;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+.settings-update-progress-bar {
+  height: 100%;
+  background: var(--text);
+  transition: width 120ms linear;
+}
 
 .editor-area {
   min-width: 0;
@@ -2336,6 +2365,18 @@ svg {
 }
 .statusbar .status-problems[aria-pressed='true'] {
   background: var(--selected);
+  color: var(--text);
+}
+.statusbar .status-update {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  color: var(--secondary);
+}
+.statusbar .status-update:hover {
+  background: var(--hover);
   color: var(--text);
 }
 

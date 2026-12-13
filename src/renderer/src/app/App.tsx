@@ -24,6 +24,7 @@ import { StatusBar } from '../components/StatusBar'
 import { Welcome } from '../components/Welcome'
 import { WorkspaceSearch } from '../components/WorkspaceSearch'
 import { execute, run } from '../features/actions'
+import { checkForUpdates } from '../features/updater'
 import { locale } from '../locales'
 import { githubAuthStatus } from '../services/platform'
 import {
@@ -91,6 +92,11 @@ export function App() {
     return () => {
       active = false
     }
+  }, [ready])
+
+  useEffect(() => {
+    if (!ready) return
+    void checkForUpdates({ silent: true })
   }, [ready])
 
   const explorerActive = sidebar && !runVisible && sidebarView === 'explorer'
@@ -321,7 +327,9 @@ export function App() {
       <Settings
         open={showSettings}
         preferences={preferences}
-        onClose={() => setSession({ showSettings: false })}
+        onClose={() =>
+          setSession({ showSettings: false, settingsSection: undefined })
+        }
       />
       <GitHubModal
         open={showGitHub}

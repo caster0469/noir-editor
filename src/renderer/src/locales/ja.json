@@ -348,5 +348,22 @@
     "title": "フィードバック",
     "reportBug": "バグを報告",
     "requestFeature": "機能を要望"
+  },
+  "updates": {
+    "title": "アップデート",
+    "currentVersion": "現在のバージョン: v{{version}}",
+    "check": "アップデートを確認",
+    "checking": "確認中…",
+    "available": "新しいバージョン v{{version}} が利用可能です。",
+    "upToDate": "最新バージョンです。",
+    "downloadAndRestart": "ダウンロードして再起動",
+    "downloading": "ダウンロード中… ({{progress}}%)",
+    "downloadingUnknown": "ダウンロード中…",
+    "restarting": "再起動中…",
+    "downloadLatest": "最新版をダウンロード",
+    "linuxDebNote": "Debian パッケージ (.deb) はアプリ内自動更新に対応していないため、GitHub Releases から最新版をダウンロードしてください。",
+    "error": "アップデートの確認に失敗しました: {{message}}",
+    "badge": "更新あり (v{{version}})",
+    "badgeTitle": "新しいバージョン v{{version}} が利用可能です（クリックして設定を開く）"
   }
 }

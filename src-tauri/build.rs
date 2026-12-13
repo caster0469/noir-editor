@@ -17,6 +17,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "format_code",
             "prettier_status",
             "install_prettier",
+            "updater_environment",
         ]),
     ))?;
     Ok(())
