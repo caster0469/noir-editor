@@ -35,7 +35,9 @@ pub fn run() -> tauri::Result<()> {
             commands::github_clone,
             commands::git,
             commands::lsp,
-            commands::format_code
+            commands::format_code,
+            commands::prettier_status,
+            commands::install_prettier
         ])
         .setup(|app| {
             let path = app.path().app_config_dir()?.join("settings.json");

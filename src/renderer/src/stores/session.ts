@@ -42,6 +42,7 @@ interface Session {
   formatNotice?: {
     kind: 'info' | 'warning' | 'error'
     message: string
+    installTool?: 'prettier'
   }
   error?: ErrorCode
 }

@@ -604,4 +604,15 @@ export type FormatResponse =
   | { status: 'notInstalled'; tool: string }
   | { status: 'syntaxError'; message: string }
 
+export type PrettierSource = 'not_installed' | 'workspace' | 'managed' | 'system'
 
+export type PrettierStatus = {
+  source: PrettierSource
+  executable: string | null
+  canInstall: boolean
+}
+
+export type PrettierInstallResult =
+  | { outcome: 'installed'; status: PrettierStatus }
+  | { outcome: 'npmNotFound'; status: PrettierStatus }
+  | { outcome: 'failed'; status: PrettierStatus; message: string }

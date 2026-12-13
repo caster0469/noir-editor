@@ -122,19 +122,200 @@ fn run_stdin_formatter(
     }
 }
 
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PrettierSource {
+    NotInstalled,
+    Workspace,
+    Managed,
+    System,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrettierStatus {
+    pub source: PrettierSource,
+    pub executable: Option<String>,
+    pub can_install: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "outcome", rename_all = "camelCase")]
+pub enum PrettierInstallResult {
+    Installed { status: PrettierStatus },
+    NpmNotFound { status: PrettierStatus },
+    Failed { status: PrettierStatus, message: String },
+}
+
+fn prettier_candidates() -> &'static [&'static str] {
+    #[cfg(windows)]
+    {
+        &["prettier.cmd", "prettier.exe", "prettier"]
+    }
+    #[cfg(not(windows))]
+    {
+        &["prettier"]
+    }
+}
+
 fn find_workspace_prettier(root: Option<&Path>) -> Option<PathBuf> {
-    let root = root?;
+    let bin_dir = root?.join("node_modules").join(".bin");
+    prettier_candidates()
+        .iter()
+        .map(|name| bin_dir.join(name))
+        .find(|path| path.is_file())
+}
+
+fn managed_prettier_dir(app_data_dir: Option<&Path>) -> Option<PathBuf> {
+    app_data_dir.map(|dir| dir.join("formatters").join("prettier"))
+}
+
+fn find_managed_prettier(app_data_dir: Option<&Path>) -> Option<PathBuf> {
+    let bin_dir = managed_prettier_dir(app_data_dir)?
+        .join("node_modules")
+        .join(".bin");
+    prettier_candidates()
+        .iter()
+        .map(|name| bin_dir.join(name))
+        .find(|path| path.is_file())
+}
+
+fn resolve_binary_in_path(binary: &str) -> Option<PathBuf> {
     #[cfg(windows)]
     let candidates = [
-        root.join("node_modules/.bin/prettier.cmd"),
-        root.join("node_modules/.bin/prettier.exe"),
+        format!("{binary}.cmd"),
+        format!("{binary}.exe"),
+        binary.to_string(),
     ];
     #[cfg(not(windows))]
-    let candidates = [root.join("node_modules/.bin/prettier")];
-    candidates.into_iter().find(|path| path.is_file())
+    let candidates = [binary.to_string()];
+
+    let path_var = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_var) {
+        for name in &candidates {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+fn find_global_prettier() -> Option<PathBuf> {
+    resolve_binary_in_path("prettier")
+}
+
+fn clean_npm_env(command: &mut Command) {
+    for (key, _) in std::env::vars_os() {
+        let lower = key.to_string_lossy().to_ascii_lowercase();
+        if lower.starts_with("npm_config_")
+            || lower.starts_with("npm_lifecycle_")
+            || lower.starts_with("npm_package_")
+            || matches!(
+                lower.as_str(),
+                "npm_execpath" | "npm_command" | "npm_node_execpath" | "pnpm_script_src_dir"
+            )
+        {
+            command.env_remove(&key);
+        }
+    }
+}
+
+pub fn prettier_status(
+    app_data_dir: Option<&Path>,
+    workspace_root: Option<&Path>,
+) -> PrettierStatus {
+    if let Some(path) = find_workspace_prettier(workspace_root) {
+        return PrettierStatus {
+            source: PrettierSource::Workspace,
+            executable: Some(path.to_string_lossy().into_owned()),
+            can_install: false,
+        };
+    }
+    if let Some(path) = find_managed_prettier(app_data_dir) {
+        return PrettierStatus {
+            source: PrettierSource::Managed,
+            executable: Some(path.to_string_lossy().into_owned()),
+            can_install: false,
+        };
+    }
+    if let Some(path) = find_global_prettier() {
+        return PrettierStatus {
+            source: PrettierSource::System,
+            executable: Some(path.to_string_lossy().into_owned()),
+            can_install: false,
+        };
+    }
+    PrettierStatus {
+        source: PrettierSource::NotInstalled,
+        executable: None,
+        can_install: true,
+    }
+}
+
+pub fn install_prettier(
+    app_data_dir: Option<&Path>,
+    workspace_root: Option<&Path>,
+) -> PrettierInstallResult {
+    let Some(npm) = resolve_binary_in_path("npm") else {
+        return PrettierInstallResult::NpmNotFound {
+            status: prettier_status(app_data_dir, workspace_root),
+        };
+    };
+
+    let Some(target_dir) = managed_prettier_dir(app_data_dir) else {
+        return PrettierInstallResult::Failed {
+            status: prettier_status(app_data_dir, workspace_root),
+            message: "Could not resolve Noir application data directory.".to_string(),
+        };
+    };
+
+    if let Err(error) = std::fs::create_dir_all(&target_dir) {
+        return PrettierInstallResult::Failed {
+            status: prettier_status(app_data_dir, workspace_root),
+            message: format!("Failed to create formatter directory: {error}"),
+        };
+    }
+
+    let mut command = Command::new(&npm);
+    clean_npm_env(&mut command);
+    command
+        .arg("install")
+        .arg("--prefix")
+        .arg(&target_dir)
+        .arg("--no-audit")
+        .arg("--no-fund")
+        .arg("prettier")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    configure_command(&mut command, None);
+
+    match command.output() {
+        Ok(output) if output.status.success() => PrettierInstallResult::Installed {
+            status: prettier_status(app_data_dir, workspace_root),
+        },
+        Ok(output) => {
+            let detail = concise_error(&output.stderr, &output.stdout);
+            PrettierInstallResult::Failed {
+                status: prettier_status(app_data_dir, workspace_root),
+                message: if detail == "Formatting failed" {
+                    format!("npm install exited with status {}", output.status)
+                } else {
+                    detail
+                },
+            }
+        }
+        Err(error) => PrettierInstallResult::Failed {
+            status: prettier_status(app_data_dir, workspace_root),
+            message: format!("Failed to run npm install: {error}"),
+        },
+    }
 }
 
 pub fn format_text(
+    app_data_dir: Option<&Path>,
     workspace_root: Option<&Path>,
     path: &Path,
     text: &str,
@@ -153,24 +334,13 @@ pub fn format_text(
     match kind {
         FormatterKind::Prettier => {
             let args = ["--stdin-filepath", path_str.as_ref()];
-            if let Some(local) = find_workspace_prettier(workspace_root) {
-                match run_stdin_formatter(&local, &args, cwd, text) {
-                    RunOutcome::Formatted(formatted) => {
-                        return FormatResponse::Formatted { text: formatted };
-                    }
-                    RunOutcome::Failed(message) => {
-                        return FormatResponse::SyntaxError { message };
-                    }
-                    RunOutcome::NotFound => {}
-                }
-            }
-            #[cfg(windows)]
-            let global_names = ["prettier.cmd", "prettier"];
-            #[cfg(not(windows))]
-            let global_names = ["prettier"];
-
-            for name in global_names {
-                match run_stdin_formatter(Path::new(name), &args, cwd, text) {
+            let candidates = [
+                find_workspace_prettier(workspace_root),
+                find_managed_prettier(app_data_dir),
+                find_global_prettier(),
+            ];
+            for candidate in candidates.into_iter().flatten() {
+                match run_stdin_formatter(&candidate, &args, cwd, text) {
                     RunOutcome::Formatted(formatted) => {
                         return FormatResponse::Formatted { text: formatted };
                     }

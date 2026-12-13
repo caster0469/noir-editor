@@ -47,7 +47,9 @@ import type {
   LspStatus,
   ManagedServerId,
   FormatRequest,
-  FormatResponse
+  FormatResponse,
+  PrettierInstallResult,
+  PrettierStatus
 } from '../../../shared/ipc'
 
 const call =
@@ -583,4 +585,10 @@ export function formatCode(
   return runnerCall<FormatResponse>('format_code', { request })
 }
 
+export function getPrettierStatus(): Promise<Result<PrettierStatus>> {
+  return runnerCall<PrettierStatus>('prettier_status', {})
+}
 
+export function installPrettier(): Promise<Result<PrettierInstallResult>> {
+  return runnerCall<PrettierInstallResult>('install_prettier', {})
+}

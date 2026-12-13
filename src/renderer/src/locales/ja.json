@@ -45,6 +45,7 @@
   "minimapLabel": "コードミニマップ",
   "dotfiles": "ドットファイルを表示",
   "formatOnSave": "保存時に自動フォーマット",
+  "autoSave": "自動保存",
   "apply": "設定を適用",
   "settingsSaved": "設定を保存しました",
   "initializing": "Noir を起動しています…",
@@ -333,7 +334,15 @@
     "alreadyFormatted": "すでに整形済みです",
     "unsupported": "このファイル形式のフォーマットには対応していません。",
     "notInstalled": "フォーマッターが未導入です: {{tool}}",
-    "syntaxError": "構文エラーのためフォーマットできません: {{message}}"
+    "syntaxError": "構文エラーのためフォーマットできません: {{message}}",
+    "installPrettier": "Prettier を導入",
+    "installingPrettier": "Prettier を導入中…",
+    "npmNotFound": "npm が PATH に見つかりません。Node.js / npm を導入してから再試行してください。",
+    "settingsTitle": "フォーマッター",
+    "settingsDescription": "Noir 専用領域に Prettier を自動導入してコード整形を行えます。",
+    "status": {
+      "workspace": "ワークスペース"
+    }
   },
   "feedback": {
     "title": "フィードバック",

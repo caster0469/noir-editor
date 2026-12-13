@@ -25,7 +25,8 @@ export const defaultSettings: Settings = {
     lineNumbers: true,
     minimap: true,
     showDotfiles: false,
-    formatOnSave: false
+    formatOnSave: false,
+    autoSave: false
   },
   recent: []
 }

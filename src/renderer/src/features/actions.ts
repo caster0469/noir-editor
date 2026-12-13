@@ -1,4 +1,9 @@
-import { formatCode, lspEnsure, noir } from '../services/platform'
+import {
+  formatCode,
+  installPrettier,
+  lspEnsure,
+  noir
+} from '../services/platform'
 import type { Command, Document, Entry, Project } from '../../../shared/ipc'
 import type { Preferences, Settings } from '../../../shared/settings'
 import { locale } from '../locales'
@@ -18,6 +23,51 @@ let editor: typeof import('./editors') | undefined
 let nextTab = 0
 let tail = Promise.resolve()
 const watching = new Set<string>()
+const autoSaveTimers = new Map<number, ReturnType<typeof setTimeout>>()
+const savingTabs = new Set<number>()
+const AUTO_SAVE_DELAY_MS = 1000
+
+export function clearAutoSaveTimer(id: number) {
+  const timer = autoSaveTimers.get(id)
+  if (timer) {
+    clearTimeout(timer)
+    autoSaveTimers.delete(id)
+  }
+}
+
+function clearAllAutoSaveTimers() {
+  for (const timer of autoSaveTimers.values()) clearTimeout(timer)
+  autoSaveTimers.clear()
+}
+
+export function scheduleAutoSave(id: number) {
+  clearAutoSaveTimer(id)
+  if (!session().settings.preferences.autoSave) return
+  const tab = session().tabs.find((entry) => entry.id === id)
+  if (!tab || !tab.file.path || tab.status) return
+  const timer = setTimeout(() => {
+    autoSaveTimers.delete(id)
+    const current = session().tabs.find((entry) => entry.id === id)
+    if (
+      !session().settings.preferences.autoSave ||
+      !current ||
+      !current.dirty ||
+      !current.file.path ||
+      current.status ||
+      savingTabs.has(id)
+    ) {
+      return
+    }
+    if (id === session().active && editorComposing()) {
+      scheduleAutoSave(id)
+      return
+    }
+    void run(async () => {
+      await saveTab(id)
+    }, false)
+  }, AUTO_SAVE_DELAY_MS)
+  autoSaveTimers.set(id, timer)
+}
 
 export const editorComposing = () => editor?.currentView()?.composing
 
@@ -46,6 +96,9 @@ export async function applySettings(settings: Settings) {
     )
   ) {
     editor?.applyPreferences(settings.preferences)
+  }
+  if (!settings.preferences.autoSave) {
+    clearAllAutoSaveTimers()
   }
   setSession({ settings })
 }
@@ -210,74 +263,82 @@ export async function setup() {
 }
 
 async function saveTab(id: number, copy = false) {
+  if (savingTabs.has(id)) return true
+  clearAutoSaveTimer(id)
   const tab = session().tabs.find((entry) => entry.id === id)
-  let doc = editor?.getState(id)?.doc
-  if (!tab || !doc) return true
+  const initialDoc = editor?.getState(id)?.doc
+  if (!tab || !initialDoc) return true
   if (!copy && !tab.dirty) return true
-  if (!copy && session().settings.preferences.formatOnSave) {
-    const currentText = doc.toString()
-    const formatted = await formatCode({
-      path: tab.file.path,
-      text: currentText
-    })
-    if (
-      formatted.ok &&
-      formatted.value.status === 'formatted' &&
-      formatted.value.text !== currentText
-    ) {
-      editor?.applyFormattedText(id, formatted.value.text)
-      doc = editor?.getState(id)?.doc ?? doc
-    }
-  }
-  const content = contentOf(tab, doc)
-  let saved: Document | null
+  let doc = initialDoc
+  savingTabs.add(id)
   try {
-    saved = copy
-      ? await unwrap(
-          noir.saveAs({
-            path: tab.file.path,
-            content,
-            openPaths: session().tabs.map((entry) => entry.file.path)
-          })
-        )
-      : await unwrap(
-          noir.save({
-            path: tab.file.path,
-            content,
-            revision: tab.file.revision
-          })
-        )
-  } catch (error) {
-    const code = clientError(error)
-    if (code === 'conflict' || code === 'missing')
-      patchTab(id, (current) => ({ ...current, status: code }))
-    throw error
-  }
-  if (!saved) return false
-  const savedFile = saved
-  const now = editor?.getState(id)?.doc
-  patchTab(id, (current) => {
-    const dirty = !!now && !sameContent(doc, now)
-    return {
-      ...current,
-      file: savedFile,
-      lineCount: now?.lines ?? doc.lines,
-      savedVersion: doc,
-      dirty,
-      status: undefined,
-      eol: dirty ? current.eol : savedFile.eol,
-      endings: dirty ? current.endings : savedFile.lineEndings
+    if (!copy && session().settings.preferences.formatOnSave) {
+      const currentText = doc.toString()
+      const formatted = await formatCode({
+        path: tab.file.path,
+        text: currentText
+      })
+      if (
+        formatted.ok &&
+        formatted.value.status === 'formatted' &&
+        formatted.value.text !== currentText
+      ) {
+        editor?.applyFormattedText(id, formatted.value.text)
+        doc = editor?.getState(id)?.doc ?? doc
+      }
     }
-  })
-  if (copy) {
-    editor?.renameState(id, savedFile.name)
-    notifyLspClose(tab.file.path)
-    notifyLspOpen(savedFile.path, (now ?? doc).toString())
-    await syncWatch()
-  } else {
-    notifyLspSave(savedFile.path, (now ?? doc).toString())
+    const content = contentOf(tab, doc)
+    let saved: Document | null
+    try {
+      saved = copy
+        ? await unwrap(
+            noir.saveAs({
+              path: tab.file.path,
+              content,
+              openPaths: session().tabs.map((entry) => entry.file.path)
+            })
+          )
+        : await unwrap(
+            noir.save({
+              path: tab.file.path,
+              content,
+              revision: tab.file.revision
+            })
+          )
+    } catch (error) {
+      const code = clientError(error)
+      if (code === 'conflict' || code === 'missing')
+        patchTab(id, (current) => ({ ...current, status: code }))
+      throw error
+    }
+    if (!saved) return false
+    const savedFile = saved
+    const now = editor?.getState(id)?.doc
+    patchTab(id, (current) => {
+      const dirty = !!now && !sameContent(doc, now)
+      return {
+        ...current,
+        file: savedFile,
+        lineCount: now?.lines ?? doc.lines,
+        savedVersion: doc,
+        dirty,
+        status: undefined,
+        eol: dirty ? current.eol : savedFile.eol,
+        endings: dirty ? current.endings : savedFile.lineEndings
+      }
+    })
+    if (copy) {
+      editor?.renameState(id, savedFile.name)
+      notifyLspClose(tab.file.path)
+      notifyLspOpen(savedFile.path, (now ?? doc).toString())
+      await syncWatch()
+    } else {
+      notifyLspSave(savedFile.path, (now ?? doc).toString())
+    }
+    return true
+  } finally {
+    savingTabs.delete(id)
   }
-  return true
 }
 
 async function saveAll(targets: Tab[]) {
@@ -317,7 +378,10 @@ function dropTabs(ids: number[]) {
   const remaining = tabs.filter((tab) => !ids.includes(tab.id))
   const index = tabs.findIndex((tab) => tab.id === active)
   for (const tab of dropped) notifyLspClose(tab.file.path)
-  for (const id of ids) editor?.removeState(id)
+  for (const id of ids) {
+    clearAutoSaveTimer(id)
+    editor?.removeState(id)
+  }
   const currentDiff = session().formatDiff
   setSession({
     tabs: remaining,
@@ -534,13 +598,19 @@ export function clearFormatNotice() {
   setSession({ formatNotice: undefined })
 }
 
-function showFormatNotice(kind: 'info' | 'warning' | 'error', message: string) {
+function showFormatNotice(
+  kind: 'info' | 'warning' | 'error',
+  message: string,
+  installTool?: 'prettier'
+) {
   if (formatNoticeTimer) clearTimeout(formatNoticeTimer)
-  setSession({ formatNotice: { kind, message } })
-  formatNoticeTimer = setTimeout(() => {
-    formatNoticeTimer = undefined
-    setSession({ formatNotice: undefined })
-  }, 4000)
+  setSession({ formatNotice: { kind, message, installTool } })
+  if (!installTool) {
+    formatNoticeTimer = setTimeout(() => {
+      formatNoticeTimer = undefined
+      setSession({ formatNotice: undefined })
+    }, 4000)
+  }
 }
 
 export async function formatActiveTab() {
@@ -567,7 +637,8 @@ export async function formatActiveTab() {
     case 'notInstalled':
       showFormatNotice(
         'warning',
-        locale.t('format.notInstalled', { tool: response.tool })
+        locale.t('format.notInstalled', { tool: response.tool }),
+        response.tool === 'prettier' ? 'prettier' : undefined
       )
       return
     case 'syntaxError':
@@ -591,6 +662,25 @@ export async function formatActiveTab() {
         }
       })
   }
+}
+
+export async function installPrettierAndFormat() {
+  const result = await installPrettier()
+  if (!result.ok) {
+    showFormatNotice('error', locale.t(`error.${result.error}`))
+    return
+  }
+  const value = result.value
+  if (value.outcome === 'installed') {
+    clearFormatNotice()
+    await formatActiveTab()
+    return
+  }
+  if (value.outcome === 'npmNotFound') {
+    showFormatNotice('error', locale.t('format.npmNotFound'))
+    return
+  }
+  showFormatNotice('error', value.message)
 }
 
 export function applyFormatDiff() {
