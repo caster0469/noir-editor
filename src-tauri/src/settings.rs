@@ -71,6 +71,7 @@ preferences! {
     minimap: bool = true,
     show_dotfiles: bool = false,
     format_on_save: bool = false,
+    auto_save: bool = false,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

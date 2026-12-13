@@ -12,6 +12,7 @@ import type {
   LspState
 } from '../../../shared/ipc'
 import type { Preferences } from '../../../shared/settings'
+import { clearAutoSaveTimer, scheduleAutoSave } from './actions'
 import { locale } from '../locales'
 import { session, setSession, patchTab } from '../stores/session'
 import { sameContent, syncEndings } from '../stores/tabs'
@@ -127,6 +128,8 @@ const listener = EditorView.updateListener.of((update) => {
         return { ...next, dirty, lineCount: update.state.doc.lines }
       })
     }
+    if (dirty) scheduleAutoSave(previous.id)
+    else clearAutoSaveTimer(previous.id)
   }
   if (
     previous &&

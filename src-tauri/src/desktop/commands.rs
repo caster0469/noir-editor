@@ -85,13 +85,47 @@ pub async fn format_code(
     {
         return Err(Error::Invalid);
     }
+    let app_data_dir = window.app_handle().path().app_data_dir().ok();
     tauri::async_runtime::spawn_blocking(move || {
         let session = windows::verified_session(&window)?;
         let root = lock(&session.files)?.root.clone();
         Ok(crate::formatter::format_text(
+            app_data_dir.as_deref(),
             root.as_deref(),
             &request.path,
             &request.text,
+        ))
+    })
+    .await
+    .map_err(|_| Error::Io)?
+}
+
+#[tauri::command]
+pub async fn prettier_status(window: Webview) -> Result<crate::formatter::PrettierStatus> {
+    let app_data_dir = window.app_handle().path().app_data_dir().ok();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = windows::verified_session(&window)?;
+        let root = lock(&session.files)?.root.clone();
+        Ok(crate::formatter::prettier_status(
+            app_data_dir.as_deref(),
+            root.as_deref(),
+        ))
+    })
+    .await
+    .map_err(|_| Error::Io)?
+}
+
+#[tauri::command]
+pub async fn install_prettier(
+    window: Webview,
+) -> Result<crate::formatter::PrettierInstallResult> {
+    let app_data_dir = window.app_handle().path().app_data_dir().ok();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = windows::verified_session(&window)?;
+        let root = lock(&session.files)?.root.clone();
+        Ok(crate::formatter::install_prettier(
+            app_data_dir.as_deref(),
+            root.as_deref(),
         ))
     })
     .await

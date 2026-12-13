@@ -1,13 +1,19 @@
 import { Bug, Download, Lightbulb, RefreshCw, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { version as appVersion } from '../../../../package.json'
-import type { LspServerInfo, ManagedServerId } from '../../../shared/ipc'
+import type {
+  LspServerInfo,
+  ManagedServerId,
+  PrettierStatus
+} from '../../../shared/ipc'
 import type { Preferences } from '../../../shared/settings'
 import { run, updateSettings } from '../features/actions'
 import { reopenLspTabsForLanguages } from '../features/lsp'
 import { locale } from '../locales'
 import {
+  getPrettierStatus,
   githubOpenPullRequestUrl,
+  installPrettier,
   lspInstallServer,
   lspListServers,
   lspUninstallServer
@@ -40,12 +46,24 @@ export function Settings({
     action: 'install' | 'uninstall'
   } | null>(null)
   const [serverFeedback, setServerFeedback] = useState<string | null>(null)
+  const [prettierStatus, setPrettierStatus] = useState<PrettierStatus | null>(
+    null
+  )
+  const [installingPrettier, setInstallingPrettier] = useState(false)
+  const [prettierFeedback, setPrettierFeedback] = useState<string | null>(null)
   const t = locale.t.bind(locale)
 
   const refreshServers = useCallback(async () => {
     const result = await lspListServers()
     if (result.ok) {
       setServers(result.value)
+    }
+  }, [])
+
+  const refreshPrettier = useCallback(async () => {
+    const result = await getPrettierStatus()
+    if (result.ok) {
+      setPrettierStatus(result.value)
     }
   }, [])
 
@@ -56,12 +74,34 @@ export function Settings({
       setCurrent(preferences)
       setSaved(false)
       setServerFeedback(null)
+      setPrettierFeedback(null)
       dialog.showModal()
       void refreshServers()
+      void refreshPrettier()
     } else if (!open && dialog.open) {
       dialog.close()
     }
-  }, [open, preferences, refreshServers])
+  }, [open, preferences, refreshServers, refreshPrettier])
+
+  const handleInstallPrettier = async () => {
+    setInstallingPrettier(true)
+    setPrettierFeedback(null)
+    try {
+      const result = await installPrettier()
+      if (!result.ok) {
+        setPrettierFeedback(t(`error.${result.error}`))
+        return
+      }
+      setPrettierStatus(result.value.status)
+      if (result.value.outcome === 'npmNotFound') {
+        setPrettierFeedback(t('format.npmNotFound'))
+      } else if (result.value.outcome === 'failed') {
+        setPrettierFeedback(result.value.message)
+      }
+    } finally {
+      setInstallingPrettier(false)
+    }
+  }
 
   const handleInstall = async (id: ManagedServerId) => {
     setBusyServer({ id, action: 'install' })
@@ -114,7 +154,8 @@ export function Settings({
     'lineNumbers',
     'minimap',
     'showDotfiles',
-    'formatOnSave'
+    'formatOnSave',
+    'autoSave'
   ] as const
   return (
     <dialog
@@ -252,6 +293,66 @@ export function Settings({
           </button>
         </div>
       </form>
+      <section
+        className="settings-section"
+        aria-labelledby="formatter-settings-title"
+      >
+        <div className="settings-section-header">
+          <div>
+            <h3 id="formatter-settings-title">{t('format.settingsTitle')}</h3>
+            <p className="settings-section-desc">
+              {t('format.settingsDescription')}
+            </p>
+          </div>
+          <IconButton
+            label={t('lsp.refresh')}
+            onClick={() => void refreshPrettier()}
+          >
+            <RefreshCw size={14} />
+          </IconButton>
+        </div>
+        {prettierFeedback && (
+          <div className="lsp-server-feedback" role="status">
+            {prettierFeedback}
+          </div>
+        )}
+        <ul className="lsp-server-list">
+          <li className="lsp-server-row">
+            <div className="lsp-server-info">
+              <span className="lsp-server-name">Prettier</span>
+              {prettierStatus && (
+                <span
+                  className={`lsp-server-badge is-${
+                    prettierStatus.source === 'workspace'
+                      ? 'system'
+                      : prettierStatus.source
+                  }`}
+                >
+                  {prettierStatus.source === 'workspace'
+                    ? t('format.status.workspace')
+                    : t(`lsp.status.${prettierStatus.source}`)}
+                </span>
+              )}
+            </div>
+            <div className="lsp-server-actions">
+              {prettierStatus?.source === 'not_installed' &&
+                prettierStatus.canInstall && (
+                  <button
+                    type="button"
+                    className="button"
+                    disabled={installingPrettier}
+                    onClick={() => void handleInstallPrettier()}
+                  >
+                    <Download size={12} />
+                    {installingPrettier
+                      ? t('format.installingPrettier')
+                      : t('format.installPrettier')}
+                  </button>
+                )}
+            </div>
+          </li>
+        </ul>
+      </section>
       <section className="settings-section" aria-labelledby="lsp-settings-title">
         <div className="settings-section-header">
           <div>

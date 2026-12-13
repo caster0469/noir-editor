@@ -15,6 +15,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "git",
             "lsp",
             "format_code",
+            "prettier_status",
+            "install_prettier",
         ]),
     ))?;
     Ok(())

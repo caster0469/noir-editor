@@ -45,6 +45,7 @@
   "minimapLabel": "Code minimap",
   "dotfiles": "Show dotfiles",
   "formatOnSave": "Format on save",
+  "autoSave": "Auto save",
   "apply": "Apply Settings",
   "settingsSaved": "Settings saved",
   "initializing": "Opening Noir…",
@@ -333,7 +334,15 @@
     "alreadyFormatted": "Already formatted.",
     "unsupported": "Formatting is not supported for this file type.",
     "notInstalled": "Formatter not installed: {{tool}}",
-    "syntaxError": "Could not format: {{message}}"
+    "syntaxError": "Could not format: {{message}}",
+    "installPrettier": "Install Prettier",
+    "installingPrettier": "Installing Prettier…",
+    "npmNotFound": "npm was not found in PATH. Install Node.js / npm and try again.",
+    "settingsTitle": "Formatter",
+    "settingsDescription": "Manage Prettier in Noir's isolated directory without modifying your project.",
+    "status": {
+      "workspace": "Workspace"
+    }
   },
   "feedback": {
     "title": "Feedback",

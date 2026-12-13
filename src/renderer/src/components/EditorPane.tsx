@@ -1,4 +1,10 @@
-import { AlignLeft, AlertTriangle, ChevronRight, X } from 'lucide-react'
+import {
+  AlignLeft,
+  AlertTriangle,
+  ChevronRight,
+  Download,
+  X
+} from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   applyFormatDiff,
@@ -7,6 +13,7 @@ import {
   closeTab,
   execute,
   formatActiveTab,
+  installPrettierAndFormat,
   reloadTab,
   run
 } from '../features/actions'
@@ -29,6 +36,7 @@ export default function EditorPane() {
   const formatDiff = useSession((state) => state.formatDiff)
   const formatNotice = useSession((state) => state.formatNotice)
   const [formatting, setFormatting] = useState(false)
+  const [installingPrettier, setInstallingPrettier] = useState(false)
   const tab = tabs.find((current) => current.id === active)
   const t = locale.t.bind(locale)
   const relative =
@@ -51,6 +59,18 @@ export default function EditorPane() {
         await formatActiveTab()
       } finally {
         setFormatting(false)
+      }
+    })
+  }
+
+  const handleInstallPrettier = () => {
+    if (installingPrettier) return
+    setInstallingPrettier(true)
+    void run(async () => {
+      try {
+        await installPrettierAndFormat()
+      } finally {
+        setInstallingPrettier(false)
       }
     })
   }
@@ -132,9 +152,24 @@ export default function EditorPane() {
           className={`format-notice format-notice-${formatNotice.kind}`}
         >
           <span>{formatNotice.message}</span>
-          <IconButton label={t('close')} onClick={clearFormatNotice}>
-            <X size={13} />
-          </IconButton>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {formatNotice.installTool === 'prettier' && (
+              <button
+                type="button"
+                className="button button-primary"
+                disabled={installingPrettier}
+                onClick={handleInstallPrettier}
+              >
+                <Download size={12} />
+                {installingPrettier
+                  ? t('format.installingPrettier')
+                  : t('format.installPrettier')}
+              </button>
+            )}
+            <IconButton label={t('close')} onClick={clearFormatNotice}>
+              <X size={13} />
+            </IconButton>
+          </div>
         </div>
       )}
       {tab?.status && (
