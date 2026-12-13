@@ -13,6 +13,24 @@ import type { Tab } from './tabs'
 
 type Directory = { entries: Entry[]; loading?: boolean; error?: ErrorCode }
 
+export type UpdateStatus =
+  | 'idle'
+  | 'checking'
+  | 'available'
+  | 'upToDate'
+  | 'downloading'
+  | 'ready'
+  | 'error'
+
+export interface UpdaterState {
+  status: UpdateStatus
+  availableVersion?: string
+  downloadedBytes?: number
+  totalBytes?: number
+  errorMessage?: string
+  isLinuxDeb: boolean
+}
+
 interface Session {
   ready: boolean
   settings: Settings
@@ -31,7 +49,9 @@ interface Session {
   diagnostics: Record<string, LspDiagnostic[]>
   lspStatus: Partial<Record<LanguageServerKind, LspStatus>>
   showSettings: boolean
+  settingsSection?: 'updates'
   showQuickOpen: boolean
+  updater: UpdaterState
   formatDiff?: {
     tabId: number
     path: string
@@ -65,11 +85,16 @@ export const useSession = create<Session>(() => ({
   diagnostics: {},
   lspStatus: {},
   showSettings: false,
-  showQuickOpen: false
+  showQuickOpen: false,
+  updater: { status: 'idle', isLinuxDeb: false }
 }))
 
 export const session = useSession.getState
 export const setSession = useSession.setState
+
+export function openSettingsToUpdates() {
+  setSession({ showSettings: true, settingsSection: 'updates' })
+}
 
 export function toggleTerminal() {
   setSession(({ terminalPanel }) => ({

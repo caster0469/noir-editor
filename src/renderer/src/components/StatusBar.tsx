@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  ArrowUpCircle,
   Circle,
   CircleAlert,
   CircleCheck,
@@ -11,7 +12,11 @@ import type { Tab } from '../stores/tabs'
 import { run, updateSettings } from '../features/actions'
 import { languageOf } from '../features/languages'
 import { locale } from '../locales'
-import { toggleProblems, useSession } from '../stores/session'
+import {
+  openSettingsToUpdates,
+  toggleProblems,
+  useSession
+} from '../stores/session'
 
 export function StatusBar() {
   const project = useSession((state) => state.project)
@@ -20,6 +25,7 @@ export function StatusBar() {
   )
   const diagnostics = useSession((state) => state.diagnostics)
   const problemsVisible = useSession((state) => state.problemsVisible)
+  const updater = useSession((state) => state.updater)
   const { line, column } = useSession((state) => state.cursor)
   const { tabSize, wrap } = useSession((state) => state.settings.preferences)
   const t = locale.t.bind(locale)
@@ -41,6 +47,11 @@ export function StatusBar() {
       : eol === 'mixed'
         ? t('mixed')
         : eol?.toUpperCase()
+  const hasUpdate =
+    (updater.status === 'available' ||
+      updater.status === 'downloading' ||
+      updater.status === 'ready') &&
+    Boolean(updater.availableVersion)
   return (
     <footer className="statusbar">
       <div className="status-left">
@@ -62,6 +73,21 @@ export function StatusBar() {
           <AlertTriangle size={12} />
           <span>{counts.warnings}</span>
         </button>
+        {hasUpdate && (
+          <button
+            type="button"
+            className="status-update"
+            title={t('updates.badgeTitle', {
+              version: updater.availableVersion ?? ''
+            })}
+            onClick={openSettingsToUpdates}
+          >
+            <ArrowUpCircle size={12} />
+            <span>
+              {t('updates.badge', { version: updater.availableVersion ?? '' })}
+            </span>
+          </button>
+        )}
         {tab && (
           <span className={tab.status ? 'status-warning' : ''}>
             {tab.status ? (

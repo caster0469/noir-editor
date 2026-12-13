@@ -1,4 +1,12 @@
-import { Bug, Download, Lightbulb, RefreshCw, Trash2, X } from 'lucide-react'
+import {
+  Bug,
+  Download,
+  ExternalLink,
+  Lightbulb,
+  RefreshCw,
+  Trash2,
+  X
+} from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { version as appVersion } from '../../../../package.json'
 import type {
@@ -9,6 +17,11 @@ import type {
 import type { Preferences } from '../../../shared/settings'
 import { run, updateSettings } from '../features/actions'
 import { reopenLspTabsForLanguages } from '../features/lsp'
+import {
+  checkForUpdates,
+  downloadAndInstallUpdate,
+  openReleaseDownloadPage
+} from '../features/updater'
 import { locale } from '../locales'
 import {
   getPrettierStatus,
@@ -18,6 +31,7 @@ import {
   lspListServers,
   lspUninstallServer
 } from '../services/platform'
+import { setSession, useSession } from '../stores/session'
 import { IconButton } from './IconButton'
 
 function getOsName(): string {
@@ -51,6 +65,9 @@ export function Settings({
   )
   const [installingPrettier, setInstallingPrettier] = useState(false)
   const [prettierFeedback, setPrettierFeedback] = useState<string | null>(null)
+  const updateSectionRef = useRef<HTMLElement>(null)
+  const updater = useSession((state) => state.updater)
+  const settingsSection = useSession((state) => state.settingsSection)
   const t = locale.t.bind(locale)
 
   const refreshServers = useCallback(async () => {
@@ -82,6 +99,12 @@ export function Settings({
       dialog.close()
     }
   }, [open, preferences, refreshServers, refreshPrettier])
+
+  useEffect(() => {
+    if (!open || settingsSection !== 'updates') return
+    updateSectionRef.current?.scrollIntoView({ block: 'nearest' })
+    setSession({ settingsSection: undefined })
+  }, [open, settingsSection])
 
   const handleInstallPrettier = async () => {
     setInstallingPrettier(true)
@@ -438,6 +461,120 @@ export function Settings({
             )
           })}
         </ul>
+      </section>
+      <section
+        ref={updateSectionRef}
+        className="settings-section"
+        aria-labelledby="update-settings-title"
+      >
+        <div className="settings-section-header">
+          <div>
+            <h3 id="update-settings-title">{t('updates.title')}</h3>
+            <p className="settings-section-desc">
+              {t('updates.currentVersion', { version: appVersion })}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="button"
+            disabled={
+              updater.status === 'checking' ||
+              updater.status === 'downloading' ||
+              updater.status === 'ready'
+            }
+            onClick={() => void checkForUpdates({ silent: false })}
+          >
+            <RefreshCw size={12} />
+            {updater.status === 'checking'
+              ? t('updates.checking')
+              : t('updates.check')}
+          </button>
+        </div>
+        {updater.status === 'upToDate' && (
+          <p className="settings-update-status" role="status">
+            {t('updates.upToDate')}
+          </p>
+        )}
+        {updater.status === 'error' && (
+          <div className="lsp-server-feedback" role="status">
+            {t('updates.error', { message: updater.errorMessage ?? '' })}
+          </div>
+        )}
+        {(updater.status === 'available' ||
+          updater.status === 'downloading' ||
+          updater.status === 'ready') && (
+          <div>
+            <div className="settings-update-row">
+              <span className="settings-update-status" role="status">
+                {t('updates.available', {
+                  version: updater.availableVersion ?? ''
+                })}
+              </span>
+              <div className="settings-update-actions">
+                {updater.isLinuxDeb ? (
+                  <button
+                    type="button"
+                    className="button button-primary"
+                    onClick={openReleaseDownloadPage}
+                  >
+                    <ExternalLink size={12} />
+                    {t('updates.downloadLatest')}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="button button-primary"
+                    disabled={
+                      updater.status === 'downloading' ||
+                      updater.status === 'ready'
+                    }
+                    onClick={() => void downloadAndInstallUpdate()}
+                  >
+                    <Download size={12} />
+                    {updater.status === 'ready'
+                      ? t('updates.restarting')
+                      : updater.status === 'downloading'
+                        ? updater.totalBytes && updater.totalBytes > 0
+                          ? t('updates.downloading', {
+                              progress: Math.min(
+                                100,
+                                Math.round(
+                                  ((updater.downloadedBytes ?? 0) /
+                                    updater.totalBytes) *
+                                    100
+                                )
+                              )
+                            })
+                          : t('updates.downloadingUnknown')
+                        : t('updates.downloadAndRestart')}
+                  </button>
+                )}
+              </div>
+            </div>
+            {updater.isLinuxDeb && (
+              <p className="settings-section-desc">{t('updates.linuxDebNote')}</p>
+            )}
+            {updater.status === 'downloading' &&
+              updater.totalBytes !== undefined &&
+              updater.totalBytes > 0 && (
+                <div className="settings-update-progress" aria-hidden="true">
+                  <div
+                    className="settings-update-progress-bar"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round(
+                          ((updater.downloadedBytes ?? 0) /
+                            updater.totalBytes) *
+                            100
+                        )
+                      )}%`
+                    }}
+                  />
+                </div>
+              )}
+          </div>
+        )}
       </section>
       <section
         className="settings-section"

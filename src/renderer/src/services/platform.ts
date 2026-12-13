@@ -592,3 +592,16 @@ export function getPrettierStatus(): Promise<Result<PrettierStatus>> {
 export function installPrettier(): Promise<Result<PrettierInstallResult>> {
   return runnerCall<PrettierInstallResult>('install_prettier', {})
 }
+
+export interface UpdaterEnvironment {
+  os: 'macos' | 'windows' | 'linux' | 'other'
+  isAppImage: boolean
+}
+
+export async function getUpdaterEnvironment(): Promise<UpdaterEnvironment> {
+  try {
+    return await invoke<UpdaterEnvironment>('updater_environment')
+  } catch {
+    return { os: 'other', isAppImage: false }
+  }
+}

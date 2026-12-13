@@ -20,7 +20,16 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "createUpdaterArtifacts": true,
     "icon": ["icons/icon.png", "icons/icon.ico", "icons/icon.icns"],
     "category": "DeveloperTool"
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "<ここにnoir.key.pubの中身を貼る>",
+      "endpoints": [
+        "https://github.com/caster0469/noir-editor/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

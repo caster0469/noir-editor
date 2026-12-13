@@ -348,5 +348,22 @@
     "title": "Feedback",
     "reportBug": "Report a Bug",
     "requestFeature": "Request a Feature"
+  },
+  "updates": {
+    "title": "Updates",
+    "currentVersion": "Current version: v{{version}}",
+    "check": "Check for Updates",
+    "checking": "Checking…",
+    "available": "Version v{{version}} is available.",
+    "upToDate": "You are on the latest version.",
+    "downloadAndRestart": "Download and Restart",
+    "downloading": "Downloading… ({{progress}}%)",
+    "downloadingUnknown": "Downloading…",
+    "restarting": "Restarting…",
+    "downloadLatest": "Download Latest Version",
+    "linuxDebNote": "In-app auto-update is not available for Debian packages (.deb). Download the latest release from GitHub Releases.",
+    "error": "Could not check for updates: {{message}}",
+    "badge": "Update (v{{version}})",
+    "badgeTitle": "Version v{{version}} is available (click to open Settings)"
   }
 }
