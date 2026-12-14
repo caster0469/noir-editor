@@ -737,7 +737,7 @@ fn process_control(
     request: runner::Request,
 ) -> Result<runner::Status> {
     use runner::Request::*;
-    let (action, restart, script) = match request {
+    let (action, restart, script, port) = match request {
         Stop { id } => return session.runner.process(id)?.stop(),
         Status { id } => return Ok(session.runner.process(id)?.status()),
         Restart { id } => {
@@ -746,16 +746,23 @@ fn process_control(
                 process.action,
                 Some(id),
                 (process.action != CommandKind::Install).then(|| process.script.clone()),
+                process.port,
             )
         }
-        Run { script } => (
-            CommandKind::Run,
-            None,
-            script.map(|script| script.name().into()),
-        ),
-        Build {} => (CommandKind::Build, None, None),
-        Test {} => (CommandKind::Test, None, None),
-        Install {} => (CommandKind::Install, None, None),
+        Run { script, port } => {
+            if port == Some(0) {
+                return Err(Error::Invalid);
+            }
+            (
+                CommandKind::Run,
+                None,
+                script.map(|script| script.name().into()),
+                port,
+            )
+        }
+        Build {} => (CommandKind::Build, None, None, None),
+        Test {} => (CommandKind::Test, None, None, None),
+        Install {} => (CommandKind::Install, None, None, None),
         Output { .. } => return Err(Error::Invalid),
     };
     let _dialog = session.dialog.try_lock().map_err(|_| Error::Conflict)?;
@@ -766,10 +773,7 @@ fn process_control(
         |action| {
             session.live()?;
             let scope = lock(&session.files)?;
-            match script.as_deref() {
-                Some(script) => runner::Plan::detect_script(&scope, action, Some(script)),
-                None => runner::Plan::detect(&scope, action),
-            }
+            runner::Plan::detect_run(&scope, action, script.as_deref(), port)
         },
         |plan| {
             let question = menu::text(
@@ -779,7 +783,11 @@ fn process_control(
             );
             // Debug formatting escapes line breaks and other control characters in paths.
             let program = format!("{:?}", plan.program()).to_ascii_lowercase();
-            let detail = format!("{program} {}\n{:?}", plan.args_display(), plan.root());
+            let command_line = match plan.port() {
+                Some(port) => format!("PORT={port} {program} {}", plan.args_display()),
+                None => format!("{program} {}", plan.args_display()),
+            };
+            let detail = format!("{command_line}\n{:?}", plan.root());
             matches!(
                 message(window, question, &detail, Buttons::YesNo),
                 Answer::Yes

@@ -55,6 +55,18 @@ const active = (status?: ProjectProcessStatus) =>
   status?.state === 'running' || status?.state === 'stopping'
 const commandLabel = (command: ProjectDetection['commands'][number]) =>
   [command.program, ...command.args].join(' ')
+const parsePort = (
+  value: string
+): { valid: true; port?: number } | { valid: false } => {
+  const trimmed = value.trim()
+  if (!trimmed) return { valid: true }
+  if (!/^\d+$/.test(trimmed)) return { valid: false }
+  const port = Number(trimmed)
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    return { valid: false }
+  }
+  return { valid: true, port }
+}
 
 function Elapsed({ job }: { job: Job }) {
   const [now, setNow] = useState(() => performance.now())
@@ -158,6 +170,9 @@ export default function RunManager({
   const [refresh, setRefresh] = useState(0)
   const [inspectionError, setInspectionError] = useState<ErrorCode>()
   const [selection, setSelection] = useState('')
+  const [portInput, setPortInput] = useState('')
+  const [portError, setPortError] = useState(false)
+  const portId = useId()
   const [job, setJob] = useState<Job>()
   const [pending, setPending] = useState(false)
   const [actionError, setActionError] = useState<ErrorCode>()
@@ -511,6 +526,30 @@ export default function RunManager({
                   ))}
                 </select>
               </label>
+              <div className="run-port">
+                <label htmlFor={portId}>{t('runner.port')}</label>
+                <input
+                  id={portId}
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={65535}
+                  step={1}
+                  value={portInput}
+                  placeholder={t('runner.portPlaceholder')}
+                  disabled={!selected || pending || running}
+                  aria-invalid={portError || undefined}
+                  onChange={(event) => {
+                    setPortInput(event.target.value)
+                    setPortError(false)
+                  }}
+                />
+                {portError && (
+                  <p className="run-port-error" role="alert">
+                    {t('runner.invalidPort')}
+                  </p>
+                )}
+              </div>
             </>
           )}
           <div className="run-controls">
@@ -519,8 +558,18 @@ export default function RunManager({
               className="run-control-primary"
               disabled={disabled || (script !== 'dev' && script !== 'start')}
               onClick={() => {
-                if (script === 'dev' || script === 'start')
-                  void control({ operation: 'run', script })
+                if (script !== 'dev' && script !== 'start') return
+                const parsed = parsePort(portInput)
+                if (!parsed.valid) {
+                  setPortError(true)
+                  return
+                }
+                setPortError(false)
+                void control({
+                  operation: 'run',
+                  script,
+                  ...(parsed.port !== undefined ? { port: parsed.port } : {})
+                })
               }}
             >
               <Play aria-hidden="true" />

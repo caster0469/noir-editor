@@ -242,10 +242,12 @@ export type NoirAPI = {
 
 // The native runner IPC derives the workspace from the invoking WebView.
 const processId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER)
+const processPort = z.number().int().min(1).max(65535)
 export const projectProcessRequestSchema = z.discriminatedUnion('operation', [
   z.strictObject({
     operation: z.literal('run'),
-    script: z.enum(['dev', 'start']).optional()
+    script: z.enum(['dev', 'start']).optional(),
+    port: processPort.optional()
   }),
   z.strictObject({ operation: z.literal('build') }),
   z.strictObject({ operation: z.literal('test') }),

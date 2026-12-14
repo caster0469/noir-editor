@@ -62,11 +62,35 @@ impl PackageManager {
     }
 }
 
+fn supports_port_flag(frameworks: &[Framework]) -> bool {
+    frameworks.iter().any(|framework| {
+        matches!(
+            framework,
+            Framework::Vite
+                | Framework::Next
+                | Framework::Vue
+                | Framework::Svelte
+                | Framework::Astro
+                | Framework::CloudflareWorkers
+        )
+    })
+}
+
 impl Detection {
+    #[cfg(test)]
     pub fn into_command(
         self,
         kind: CommandKind,
         script: Option<&str>,
+    ) -> Option<(Command, [u8; 32])> {
+        self.into_command_with_port(kind, script, None)
+    }
+
+    pub fn into_command_with_port(
+        self,
+        kind: CommandKind,
+        script: Option<&str>,
+        port: Option<u16>,
     ) -> Option<(Command, [u8; 32])> {
         if kind == CommandKind::Install {
             let program = self.package_manager?;
@@ -77,10 +101,21 @@ impl Detection {
             };
             return Some((command, self.manifest_digest?));
         }
-        let command = self
+        let supports_port = supports_port_flag(&self.frameworks);
+        let mut command = self
             .commands
             .into_iter()
             .find(|cmd| cmd.kind == kind && script.is_none_or(|script| cmd.args[1] == script))?;
+        if kind == CommandKind::Run
+            && supports_port
+            && let Some(port) = port
+        {
+            if command.program == PackageManager::Npm {
+                command.args.push("--".into());
+            }
+            command.args.push("--port".into());
+            command.args.push(port.to_string());
+        }
         Some((command, self.manifest_digest?))
     }
 }
