@@ -11,6 +11,7 @@ pub fn run() -> tauri::Result<()> {
     let _ = tracing_subscriber::fmt()
         .with_max_level(tracing::Level::WARN)
         .try_init();
+    crate::environment::init_process_path();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(window) = windows::editors(app).next().map(|view| view.window()) {

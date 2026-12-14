@@ -1,15 +1,19 @@
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     env, fs,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     thread,
     time::{Duration, Instant},
 };
 
 const TIMEOUT: Duration = Duration::from_secs(3);
+#[cfg(unix)]
+const SHELL_PATH_TIMEOUT: Duration = Duration::from_secs(2);
+#[cfg(unix)]
+const PATH_MARKER: &str = "__NOIR_PATH__";
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, Hash, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -260,6 +264,190 @@ pub fn project_command(tool: Tool) -> Option<Command> {
     Some(command)
 }
 
+#[cfg(unix)]
+pub fn init_process_path() {
+    static INIT: OnceLock<()> = OnceLock::new();
+    INIT.get_or_init(|| {
+        let shell = preferred_login_shell();
+        let shell_paths = read_login_shell_path(&shell, SHELL_PATH_TIMEOUT);
+        let current_paths: Vec<PathBuf> = env::var_os("PATH")
+            .map(|value| env::split_paths(&value).collect())
+            .unwrap_or_default();
+        let home = env::var_os("HOME").map(PathBuf::from);
+        let merged = merge_unix_paths(shell_paths, current_paths, home.as_deref());
+        if let Ok(joined) = env::join_paths(&merged) {
+            // Called once during single-threaded startup before Tauri spawns worker threads.
+            unsafe {
+                env::set_var("PATH", &joined);
+            }
+        }
+    });
+}
+
+#[cfg(not(unix))]
+pub fn init_process_path() {}
+
+#[cfg(unix)]
+fn preferred_login_shell() -> PathBuf {
+    if let Some(shell) = env::var_os("SHELL") {
+        let path = PathBuf::from(&shell);
+        if !shell.is_empty() && path.is_file() {
+            return path;
+        }
+    }
+    if cfg!(target_os = "macos") {
+        let zsh = PathBuf::from("/bin/zsh");
+        if zsh.is_file() {
+            return zsh;
+        }
+    }
+    PathBuf::from("/bin/sh")
+}
+
+#[cfg(unix)]
+fn extract_marked_path(output: &str) -> Option<&str> {
+    let (_, rest) = output.split_once(PATH_MARKER)?;
+    let (value, _) = rest.split_once(PATH_MARKER)?;
+    let trimmed = value.trim_matches(['\r', '\n']);
+    (!trimmed.is_empty()).then_some(trimmed)
+}
+
+#[cfg(unix)]
+fn read_login_shell_path(shell: &Path, timeout: Duration) -> Vec<PathBuf> {
+    use std::io::{Read, Seek, SeekFrom};
+    use std::os::unix::process::CommandExt;
+
+    let Ok(output) = tempfile::tempfile() else {
+        return Vec::new();
+    };
+    let Ok(stdout) = output.try_clone() else {
+        return Vec::new();
+    };
+
+    let is_fish = shell.file_name().and_then(|name| name.to_str()) == Some("fish");
+    let script = if is_fish {
+        format!("printf \"{PATH_MARKER}%s{PATH_MARKER}\" (string join : $PATH)")
+    } else {
+        format!("printf \"{PATH_MARKER}%s{PATH_MARKER}\" \"$PATH\"")
+    };
+
+    let mut command = Command::new(shell);
+    command
+        .args(["-lc", &script])
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(stdout))
+        .stderr(Stdio::null())
+        .current_dir(env::temp_dir())
+        .process_group(0);
+
+    let Ok(mut child) = command.spawn() else {
+        return Vec::new();
+    };
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                if !status.success() {
+                    return Vec::new();
+                }
+                let mut output = output;
+                if output.seek(SeekFrom::Start(0)).is_err() {
+                    return Vec::new();
+                }
+                let mut bytes = Vec::new();
+                if output.take(65536).read_to_end(&mut bytes).is_err() {
+                    return Vec::new();
+                }
+                let text = String::from_utf8_lossy(&bytes);
+                let Some(raw_path) = extract_marked_path(&text) else {
+                    return Vec::new();
+                };
+                return env::split_paths(raw_path)
+                    .filter(|path| path.is_absolute())
+                    .collect();
+            }
+            Ok(None) if started.elapsed() < timeout => thread::sleep(Duration::from_millis(20)),
+            Ok(None) | Err(_) => {
+                terminate(&mut child);
+                return Vec::new();
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+fn standard_unix_user_paths(home: Option<&Path>) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(home) = home {
+        for suffix in [
+            ".volta/bin",
+            ".local/share/mise/shims",
+            ".asdf/shims",
+            ".cargo/bin",
+            "go/bin",
+            ".npm-global/bin",
+            ".local/bin",
+            ".bun/bin",
+            ".deno/bin",
+            "bin",
+        ] {
+            dirs.push(home.join(suffix));
+        }
+        if let Some(latest_nvm) = nvm_node_bin_dirs(home).into_iter().next() {
+            dirs.push(latest_nvm);
+        }
+    }
+    dirs.push(PathBuf::from("/opt/homebrew/bin"));
+    dirs.push(PathBuf::from("/usr/local/bin"));
+    dirs
+}
+
+#[cfg(unix)]
+fn merge_unix_paths(
+    shell_paths: Vec<PathBuf>,
+    current_paths: Vec<PathBuf>,
+    home: Option<&Path>,
+) -> Vec<PathBuf> {
+    let mut merged = Vec::new();
+    let mut seen = HashSet::new();
+    let mut push_unique = |path: PathBuf| {
+        if path.is_absolute() && seen.insert(path.clone()) {
+            merged.push(path);
+        }
+    };
+
+    for path in shell_paths {
+        push_unique(path);
+    }
+    for path in standard_unix_user_paths(home) {
+        if path.is_dir() {
+            push_unique(path);
+        }
+    }
+    for path in current_paths {
+        push_unique(path);
+    }
+    for path in [PathBuf::from("/usr/bin"), PathBuf::from("/bin")] {
+        if path.is_dir() {
+            push_unique(path);
+        }
+    }
+    merged
+}
+
+fn nvm_node_bin_dirs(home: &Path) -> Vec<PathBuf> {
+    let nvm = home.join(".nvm/versions/node");
+    let Ok(entries) = fs::read_dir(nvm) else {
+        return Vec::new();
+    };
+    let mut versions: Vec<_> = entries
+        .filter_map(|entry| entry.ok().map(|e| e.path().join("bin")))
+        .collect();
+    versions.retain(|p| node_version(p).is_some());
+    versions.sort_by_key(|p| std::cmp::Reverse(node_version(p)));
+    versions
+}
+
 fn search_paths() -> Vec<PathBuf> {
     let mut paths: Vec<_> = env::var_os("PATH")
         .map(|value| env::split_paths(&value).collect())
@@ -267,7 +455,12 @@ fn search_paths() -> Vec<PathBuf> {
     if let Some(home) = env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }) {
         let home = PathBuf::from(home);
         for suffix in [
+            ".volta/bin",
+            ".local/share/mise/shims",
+            ".asdf/shims",
             ".cargo/bin",
+            "go/bin",
+            ".npm-global/bin",
             ".local/bin",
             ".bun/bin",
             ".deno/bin",
@@ -280,25 +473,18 @@ fn search_paths() -> Vec<PathBuf> {
             paths.push(home.join(suffix));
         }
         // nvm installs each version in a separate directory; compare numeric components.
-        let nvm = home.join(".nvm/versions/node");
-        if let Ok(entries) = fs::read_dir(nvm) {
-            let mut versions: Vec<_> = entries
-                .filter_map(|entry| entry.ok().map(|e| e.path().join("bin")))
-                .collect();
-            versions.retain(|p| node_version(p).is_some());
-            versions.sort_by_key(|p| std::cmp::Reverse(node_version(p)));
-            paths.extend(versions);
-        }
+        paths.extend(nvm_node_bin_dirs(&home));
     }
     if cfg!(unix) {
         paths.extend([
-            PathBuf::from("/usr/local/bin"),
             PathBuf::from("/opt/homebrew/bin"),
+            PathBuf::from("/usr/local/bin"),
             PathBuf::from("/usr/bin"),
             PathBuf::from("/bin"),
         ]);
     }
-    paths.retain(|path| path.is_absolute());
+    let mut seen = HashSet::new();
+    paths.retain(|path| path.is_absolute() && seen.insert(path.clone()));
     paths
 }
 
@@ -556,6 +742,71 @@ mod tests {
                 .detect_with(Tool::Node, true, || detect(Tool::Node, &paths, TIMEOUT))
                 .installed
         );
+    }
+
+    #[test]
+    fn extracts_marked_path_ignoring_shell_noise() {
+        let output = "Welcome!\n__NOIR_PATH__/opt/homebrew/bin:/usr/bin__NOIR_PATH__\nbye\n";
+        assert_eq!(
+            extract_marked_path(output),
+            Some("/opt/homebrew/bin:/usr/bin")
+        );
+        assert_eq!(extract_marked_path("__NOIR_PATH____NOIR_PATH__"), None);
+        assert_eq!(extract_marked_path("no marker here"), None);
+    }
+
+    #[test]
+    fn merges_shell_and_standard_unix_paths_without_duplicates() {
+        let home = tempfile::tempdir().unwrap();
+        let volta = home.path().join(".volta/bin");
+        let mise = home.path().join(".local/share/mise/shims");
+        let cargo = home.path().join(".cargo/bin");
+        let nvm_old = home.path().join(".nvm/versions/node/v20.11.0/bin");
+        let nvm_new = home.path().join(".nvm/versions/node/v22.10.0/bin");
+        for dir in [&volta, &mise, &cargo, &nvm_old, &nvm_new] {
+            fs::create_dir_all(dir).unwrap();
+        }
+
+        let shell_custom = home.path().join("custom/bin");
+        let merged = merge_unix_paths(
+            vec![shell_custom.clone(), volta.clone()],
+            vec![PathBuf::from("/usr/bin"), volta.clone(), PathBuf::from("relative/bin")],
+            Some(home.path()),
+        );
+
+        assert_eq!(merged[0], shell_custom);
+        assert_eq!(merged[1], volta);
+        assert!(merged.contains(&mise));
+        assert!(merged.contains(&cargo));
+        assert!(merged.contains(&nvm_new));
+        assert!(!merged.contains(&nvm_old));
+        assert!(!merged.contains(&PathBuf::from("relative/bin")));
+        assert_eq!(merged.iter().filter(|p| *p == &volta).count(), 1);
+    }
+
+    #[test]
+    fn login_shell_path_probe_handles_success_and_timeout() {
+        let dir = tempfile::tempdir().unwrap();
+        let fake_shell = dir.path().join("fake-shell.sh");
+        executable(
+            dir.path(),
+            "fake-shell.sh",
+            "#!/bin/sh\necho 'banner'\nprintf '__NOIR_PATH__/custom/bin:/usr/local/bin__NOIR_PATH__'\n",
+        );
+        let paths = read_login_shell_path(&fake_shell, Duration::from_secs(1));
+        assert_eq!(
+            paths,
+            vec![PathBuf::from("/custom/bin"), PathBuf::from("/usr/local/bin")]
+        );
+
+        let hanging_shell = dir.path().join("hang-shell.sh");
+        executable(
+            dir.path(),
+            "hang-shell.sh",
+            "#!/bin/sh\nwhile :; do :; done\n",
+        );
+        let timed_out = read_login_shell_path(&hanging_shell, Duration::from_millis(80));
+        assert!(timed_out.is_empty());
     }
 }
 
