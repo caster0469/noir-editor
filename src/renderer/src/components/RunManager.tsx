@@ -6,10 +6,13 @@ import {
   EyeOff,
   FlaskConical,
   Hammer,
+  Monitor,
   Play,
   RefreshCw,
   RotateCw,
-  Square
+  Smartphone,
+  Square,
+  Tablet
 } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -51,6 +54,12 @@ type Inspection = {
 }
 
 const logLimit = 64
+const previewPresets = [
+  { id: 'desktop', width: 1280, height: 800, Icon: Monitor },
+  { id: 'tablet', width: 768, height: 1024, Icon: Tablet },
+  { id: 'mobile', width: 390, height: 844, Icon: Smartphone }
+] as const
+type PreviewPreset = (typeof previewPresets)[number]['id']
 const active = (status?: ProjectProcessStatus) =>
   status?.state === 'running' || status?.state === 'stopping'
 const commandLabel = (command: ProjectDetection['commands'][number]) =>
@@ -186,6 +195,7 @@ export default function RunManager({
   const localUrlId = useId()
   const [previewToken, setPreviewToken] = useState<number | null>(null)
   const [previewVisible, setPreviewVisible] = useState(false)
+  const [previewPreset, setPreviewPreset] = useState<PreviewPreset | null>(null)
   const [embeddedRequested, setEmbeddedRequested] = useState(false)
   const [externalPreview, setExternalPreview] = useState(false)
   const lastClosed = useRef(0)
@@ -195,6 +205,7 @@ export default function RunManager({
       setPreviewToken((current) => {
         if (current !== token) return current
         setPreviewVisible(false)
+        setPreviewPreset(null)
         return null
       })
     })
@@ -317,8 +328,8 @@ export default function RunManager({
   const running = active(status)
   const currentUrl = urls.includes(selectedUrl) ? selectedUrl : urls[0]
 
-  async function preview(request: PreviewRequest) {
-    if (pending) return
+  async function preview(request: PreviewRequest): Promise<boolean> {
+    if (pending) return false
     setPending(true)
     setUrlError(undefined)
     setExternalPreview(false)
@@ -333,6 +344,7 @@ export default function RunManager({
         await unwrap(openLocalUrl(request.id, request.url))
         setPreviewToken(null)
         setPreviewVisible(false)
+        setPreviewPreset(null)
         setExternalPreview(true)
       } else if (result.ok) {
         if (
@@ -345,12 +357,17 @@ export default function RunManager({
           result.value !== null && result.value > lastClosed.current
             ? result.value
             : null
+        if (nextToken === null || nextToken !== previewToken) {
+          setPreviewPreset(null)
+        }
         setPreviewToken(nextToken)
         setPreviewVisible(nextToken !== null && request.operation !== 'hide')
+        return true
       } else {
         if (result.error === 'missing') {
           setPreviewToken(null)
           setPreviewVisible(false)
+          setPreviewPreset(null)
         }
         setUrlError(result.error)
       }
@@ -359,6 +376,7 @@ export default function RunManager({
     } finally {
       setPending(false)
     }
+    return false
   }
 
   function startJob(nextStatus: ProjectProcessStatus) {
@@ -696,32 +714,68 @@ export default function RunManager({
                   </button>
                 )}
                 {previewToken !== null && previewVisible && (
-                  <div className="run-preview-secondary">
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={() =>
-                        void preview({
-                          operation: 'reload',
-                          token: previewToken
-                        })
-                      }
+                  <>
+                    <div className="run-preview-secondary">
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() =>
+                          void preview({
+                            operation: 'reload',
+                            token: previewToken
+                          })
+                        }
+                      >
+                        {t('runner.previewActions.reload')}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() =>
+                          void preview({
+                            operation: 'destroy',
+                            token: previewToken
+                          })
+                        }
+                      >
+                        {t('runner.previewActions.destroy')}
+                      </button>
+                    </div>
+                    <div
+                      className="run-preview-presets"
+                      role="group"
+                      aria-label={t('runner.previewPresets.label')}
                     >
-                      {t('runner.previewActions.reload')}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={() =>
-                        void preview({
-                          operation: 'destroy',
-                          token: previewToken
-                        })
-                      }
-                    >
-                      {t('runner.previewActions.destroy')}
-                    </button>
-                  </div>
+                      {previewPresets.map(({ id, width, height, Icon }) => {
+                        const label = t(`runner.previewPresets.${id}`)
+                        const title = `${label} (${width} × ${height})`
+                        const isActive = previewPreset === id
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            aria-pressed={isActive}
+                            aria-label={title}
+                            title={title}
+                            disabled={pending}
+                            onClick={() => {
+                              void preview({
+                                operation: 'resizeWindow',
+                                token: previewToken,
+                                width,
+                                height
+                              }).then((ok) => {
+                                if (ok) setPreviewPreset(id)
+                              })
+                            }}
+                          >
+                            <Icon aria-hidden="true" />
+                            <span>{label}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </>
                 )}
               </div>
               {import.meta.env.DEV && (

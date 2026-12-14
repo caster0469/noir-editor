@@ -1268,6 +1268,61 @@ svg {
   border-top: 1px solid var(--border);
 }
 
+.run-preview-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.run-preview-presets button {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 38px;
+  padding: 4px 2px;
+  border: 1px solid var(--control);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--secondary);
+  font-size: 10px;
+  line-height: 1.2;
+}
+
+.run-preview-presets button svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.run-preview-presets button span {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-preview-presets button[aria-pressed='true'] {
+  background: var(--selected);
+  border-color: var(--focus);
+  color: var(--text);
+  font-weight: 560;
+}
+
+.run-preview-presets button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.run-preview-presets button:not(:disabled):hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
 .run-preview-test {
   display: grid;
   gap: 4px;
