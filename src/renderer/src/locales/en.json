@@ -178,6 +178,12 @@
       "hide": "Hide preview",
       "reload": "Reload",
       "destroy": "Close"
+    },
+    "previewPresets": {
+      "label": "Preview viewport presets",
+      "desktop": "Desktop",
+      "tablet": "Tablet",
+      "mobile": "Mobile"
     }
   },
   "github": {

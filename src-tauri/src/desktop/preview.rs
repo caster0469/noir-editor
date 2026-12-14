@@ -10,8 +10,8 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 use tauri::{
-    LogicalPosition, Manager, PhysicalPosition, PhysicalSize, Rect, Url, Webview, WebviewUrl,
-    Window, WindowEvent,
+    LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Rect, Url, Webview,
+    WebviewUrl, Window, WindowEvent,
     webview::{NewWindowResponse, PermissionResponse, WebviewBuilder},
     window::WindowBuilder,
 };
@@ -36,6 +36,7 @@ pub enum Request {
     Show { id: u64, url: String },
     ShowEmbedded { id: u64, url: String, width: u8 },
     Resize { token: u64, width: u8 },
+    ResizeWindow { token: u64, width: u32, height: u32 },
     Hide { token: u64 },
     Reload { token: u64 },
     Destroy { token: u64 },
@@ -358,6 +359,18 @@ fn update(
             } else {
                 return Err(Error::Unsupported);
             }
+        }
+        Request::ResizeWindow {
+            token,
+            width,
+            height,
+        } if token == preview.token => {
+            if !(1..=4096).contains(&width) || !(1..=4096).contains(&height) {
+                return Err(Error::Invalid);
+            }
+            let host = preview.host.as_ref().ok_or(Error::Unsupported)?;
+            host.set_size(LogicalSize::new(width, height))
+                .map_err(|_| Error::Io)?;
         }
         Request::Destroy { token } if token == preview.token => {
             preview.close(Some(editor))?;

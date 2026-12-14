@@ -178,6 +178,12 @@
       "hide": "プレビューを隠す",
       "reload": "再読み込み",
       "destroy": "閉じる"
+    },
+    "previewPresets": {
+      "label": "プレビュー画面幅プリセット",
+      "desktop": "PC",
+      "tablet": "タブレット",
+      "mobile": "スマホ"
     }
   },
   "github": {
