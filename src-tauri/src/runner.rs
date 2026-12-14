@@ -33,7 +33,10 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 #[derive(Deserialize)]
 #[serde(tag = "operation", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Request {
-    Run { script: Option<RunScript> },
+    Run {
+        script: Option<RunScript>,
+        port: Option<u16>,
+    },
     Build {},
     Test {},
     Install {},
@@ -116,23 +119,39 @@ pub struct Plan {
     action: CommandKind,
     command: project_detection::Command,
     manifest_digest: [u8; 32],
+    port: Option<u16>,
 }
 
 impl Plan {
+    #[cfg(test)]
     pub fn detect(scope: &Scope, action: CommandKind) -> Result<Self> {
-        Self::detect_script(scope, action, None)
+        Self::detect_run(scope, action, None, None)
     }
 
+    #[cfg(test)]
     pub fn detect_script(scope: &Scope, action: CommandKind, script: Option<&str>) -> Result<Self> {
+        Self::detect_run(scope, action, script, None)
+    }
+
+    pub fn detect_run(
+        scope: &Scope,
+        action: CommandKind,
+        script: Option<&str>,
+        port: Option<u16>,
+    ) -> Result<Self> {
+        if port == Some(0) || (port.is_some() && action != CommandKind::Run) {
+            return Err(Error::Invalid);
+        }
         let root = scope.root.as_ref().ok_or(Error::Outside)?;
         let (command, manifest_digest) = project_detection::detect(scope, root)?
-            .into_command(action, script)
+            .into_command_with_port(action, script, port)
             .ok_or(Error::Unsupported)?;
         Ok(Self {
             root: root.clone(),
             action,
             command,
             manifest_digest,
+            port,
         })
     }
 
@@ -148,6 +167,10 @@ impl Plan {
         self.command.args.get(1).map_or("", String::as_str)
     }
 
+    pub fn port(&self) -> Option<u16> {
+        self.port
+    }
+
     pub fn args_display(&self) -> String {
         self.command.args.join(" ")
     }
@@ -156,6 +179,9 @@ impl Plan {
         let mut command =
             environment::project_command(self.program().tool()).ok_or(Error::Missing)?;
         command.current_dir(&self.root).args(&self.command.args);
+        if let Some(port) = self.port {
+            command.env("PORT", port.to_string());
+        }
         Ok(command)
     }
 }
@@ -205,7 +231,7 @@ impl Runner {
         } else {
             None
         };
-        let process = Process::spawn_command(PathBuf::new(), action, String::new(), command)?;
+        let process = Process::spawn_command(PathBuf::new(), action, String::new(), None, command)?;
         if let Some(id) = replace {
             registry.entries.remove(&id);
         }
@@ -226,7 +252,7 @@ impl Runner {
         }
         let scope = Scope::with_root(Some(plan.root.clone()));
         let script_filter = (plan.action != CommandKind::Install).then(|| plan.script());
-        if Plan::detect_script(&scope, plan.action, script_filter)? != plan {
+        if Plan::detect_run(&scope, plan.action, script_filter, plan.port)? != plan {
             return Err(Error::Conflict);
         }
         let command = command(&plan)?;
@@ -238,7 +264,7 @@ impl Runner {
                 return Err(Error::Io);
             }
             // Stopping the old tree can take time, so validate again before spawning.
-            if Plan::detect_script(&scope, plan.action, script_filter)? != plan {
+            if Plan::detect_run(&scope, plan.action, script_filter, plan.port)? != plan {
                 return Err(Error::Conflict);
             }
             Some(id)
@@ -299,6 +325,7 @@ pub struct Process {
     root: PathBuf,
     pub action: CommandKind,
     pub script: String,
+    pub port: Option<u16>,
     started: Instant,
     stop: AtomicBool,
     snapshot: Mutex<Snapshot>,
@@ -359,13 +386,14 @@ fn clean_npm_env(command: &mut Command) {
 impl Process {
     fn spawn(plan: Plan, command: Command) -> Result<Arc<Self>> {
         let script = plan.script().to_owned();
-        Self::spawn_command(plan.root, plan.action, script, command)
+        Self::spawn_command(plan.root, plan.action, script, plan.port, command)
     }
 
     fn spawn_command(
         root: PathBuf,
         action: CommandKind,
         script: String,
+        port: Option<u16>,
         mut command: Command,
     ) -> Result<Arc<Self>> {
         clean_npm_env(&mut command);
@@ -375,6 +403,7 @@ impl Process {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             pid: tree.pid(),
             script,
+            port,
             root,
             action,
             started: Instant::now(),
