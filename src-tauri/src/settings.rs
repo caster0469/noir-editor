@@ -72,6 +72,7 @@ preferences! {
     show_dotfiles: bool = false,
     format_on_save: bool = false,
     auto_save: bool = false,
+    restore_session: bool = true,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

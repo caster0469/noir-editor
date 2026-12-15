@@ -46,6 +46,7 @@
   "dotfiles": "ドットファイルを表示",
   "formatOnSave": "保存時に自動フォーマット",
   "autoSave": "自動保存",
+  "restoreSession": "起動時に前回のセッションを復元",
   "apply": "設定を適用",
   "settingsSaved": "設定を保存しました",
   "initializing": "Noir を起動しています…",

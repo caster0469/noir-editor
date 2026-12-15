@@ -7,7 +7,7 @@ import {
 import type { Command, Document, Entry, Project } from '../../../shared/ipc'
 import type { Preferences, Settings } from '../../../shared/settings'
 import { locale } from '../locales'
-import { patchTab, session, setSession } from '../stores/session'
+import { patchTab, session, setSession, useSession } from '../stores/session'
 import { contentOf, sameContent } from '../stores/tabs'
 import type { Tab } from '../stores/tabs'
 import { applyTheme } from '../theme/css'
@@ -18,6 +18,11 @@ import {
   notifyLspOpen,
   notifyLspSave
 } from './lsp'
+import {
+  isInitialWindow,
+  readStoredSession,
+  saveSessionSnapshot
+} from './sessionRestore'
 
 let editor: typeof import('./editors') | undefined
 let nextTab = 0
@@ -256,9 +261,93 @@ export async function syncProject() {
   await setProject(await unwrap(noir.project(undefined)))
 }
 
+let sessionSubscribed = false
+
+function ensureSessionPersistence() {
+  if (sessionSubscribed) return
+  sessionSubscribed = true
+  useSession.subscribe((state, prevState) => {
+    if (!state.ready) return
+    if (
+      prevState.ready &&
+      state.project === prevState.project &&
+      state.tabs === prevState.tabs &&
+      state.active === prevState.active
+    ) {
+      return
+    }
+    saveSessionSnapshot(state.project, state.tabs, state.active)
+  })
+}
+
+async function restoreLastProject(
+  settings: Settings
+): Promise<Project | null> {
+  const stored = readStoredSession()
+  const lastPath = stored.lastProject
+  if (!lastPath) return null
+  if (!settings.recent.some((entry) => entry.path === lastPath)) return null
+  try {
+    const openResult = await noir.openRecent(lastPath)
+    if (!openResult.ok) return null
+    const projectResult = await noir.project(undefined)
+    if (!projectResult.ok || !projectResult.value) return null
+    await setProject(projectResult.value)
+    return projectResult.value
+  } catch {
+    return null
+  }
+}
+
+async function restoreProjectTabs(projectPath: string): Promise<void> {
+  const projectSession = readStoredSession().projects[projectPath]
+  if (!projectSession || projectSession.tabs.length === 0) return
+
+  for (const filePath of projectSession.tabs) {
+    try {
+      const result = await noir.read(filePath)
+      if (result.ok) {
+        await addTab(result.value)
+      }
+    } catch {
+      // Skip missing or inaccessible files silently.
+    }
+  }
+
+  const currentTabs = session().tabs
+  if (currentTabs.length > 0) {
+    if (projectSession.active) {
+      const activeTab = currentTabs.find(
+        (tab) => tab.file.path === projectSession.active
+      )
+      if (activeTab) {
+        editor?.activate(activeTab.id)
+      }
+    }
+    await syncWatch()
+  }
+}
+
 export async function setup() {
-  await applySettings(await unwrap(noir.bootstrap(undefined)))
-  await setProject(await unwrap(noir.project(undefined)))
+  ensureSessionPersistence()
+  const settings = await unwrap(noir.bootstrap(undefined))
+  await applySettings(settings)
+
+  const initialProject = await unwrap(noir.project(undefined))
+  if (initialProject) {
+    await setProject(initialProject)
+    if (settings.preferences.restoreSession) {
+      await restoreProjectTabs(initialProject.path)
+    }
+  } else if (settings.preferences.restoreSession && isInitialWindow()) {
+    const restoredProject = await restoreLastProject(settings)
+    if (restoredProject) {
+      await restoreProjectTabs(restoredProject.path)
+    }
+  } else {
+    await setProject(null)
+  }
+
   setSession({ ready: true })
 }
 

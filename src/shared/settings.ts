@@ -21,7 +21,8 @@ export const preferencesPatchSchema = z.strictObject({
   minimap: z.boolean().optional(),
   showDotfiles: z.boolean().optional(),
   formatOnSave: z.boolean().optional(),
-  autoSave: z.boolean().optional()
+  autoSave: z.boolean().optional(),
+  restoreSession: z.boolean().optional()
 })
 
 export type Preferences = Required<z.infer<typeof preferencesPatchSchema>>
