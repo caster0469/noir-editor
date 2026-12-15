@@ -481,7 +481,7 @@ export function Settings({
             disabled={
               updater.status === 'checking' ||
               updater.status === 'downloading' ||
-              updater.status === 'ready'
+              updater.status === 'installing'
             }
             onClick={() => void checkForUpdates({ silent: false })}
           >
@@ -496,14 +496,14 @@ export function Settings({
             {t('updates.upToDate')}
           </p>
         )}
-        {updater.status === 'error' && (
+        {updater.status === 'error' && updater.errorMessage && (
           <div className="lsp-server-feedback" role="status">
-            {t('updates.error', { message: updater.errorMessage ?? '' })}
+            {updater.errorMessage}
           </div>
         )}
         {(updater.status === 'available' ||
           updater.status === 'downloading' ||
-          updater.status === 'ready') && (
+          updater.status === 'installing') && (
           <div>
             <div className="settings-update-row">
               <span className="settings-update-status" role="status">
@@ -512,28 +512,19 @@ export function Settings({
                 })}
               </span>
               <div className="settings-update-actions">
-                {updater.isLinuxDeb ? (
-                  <button
-                    type="button"
-                    className="button button-primary"
-                    onClick={openReleaseDownloadPage}
-                  >
-                    <ExternalLink size={12} />
-                    {t('updates.downloadLatest')}
-                  </button>
-                ) : (
+                {updater.autoUpdateSupported ? (
                   <button
                     type="button"
                     className="button button-primary"
                     disabled={
                       updater.status === 'downloading' ||
-                      updater.status === 'ready'
+                      updater.status === 'installing'
                     }
                     onClick={() => void downloadAndInstallUpdate()}
                   >
                     <Download size={12} />
-                    {updater.status === 'ready'
-                      ? t('updates.restarting')
+                    {updater.status === 'installing'
+                      ? t('updates.installing')
                       : updater.status === 'downloading'
                         ? updater.totalBytes && updater.totalBytes > 0
                           ? t('updates.downloading', {
@@ -549,10 +540,19 @@ export function Settings({
                           : t('updates.downloadingUnknown')
                         : t('updates.downloadAndRestart')}
                   </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="button button-primary"
+                    onClick={openReleaseDownloadPage}
+                  >
+                    <ExternalLink size={12} />
+                    {t('updates.downloadLatest')}
+                  </button>
                 )}
               </div>
             </div>
-            {updater.isLinuxDeb && (
+            {!updater.autoUpdateSupported && (
               <p className="settings-section-desc">{t('updates.linuxDebNote')}</p>
             )}
             {updater.status === 'downloading' &&

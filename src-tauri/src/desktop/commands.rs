@@ -74,28 +74,16 @@ pub async fn detect_environment(
     .map_err(|_| Error::Io)
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UpdaterEnvironment {
-    pub os: &'static str,
-    pub is_appimage: bool,
-}
-
 #[tauri::command]
-pub fn updater_environment(window: Webview) -> Result<UpdaterEnvironment> {
+pub fn is_auto_update_supported(window: Webview) -> Result<bool> {
     windows::verified_session(&window)?;
-    let os = if cfg!(target_os = "macos") {
-        "macos"
-    } else if cfg!(target_os = "windows") {
-        "windows"
+    Ok(if cfg!(target_os = "windows") || cfg!(target_os = "macos") {
+        true
     } else if cfg!(target_os = "linux") {
-        "linux"
+        std::env::var_os("APPIMAGE").is_some_and(|value| !value.is_empty())
     } else {
-        "other"
-    };
-    let is_appimage = cfg!(target_os = "linux")
-        && std::env::var_os("APPIMAGE").is_some_and(|value| !value.is_empty());
-    Ok(UpdaterEnvironment { os, is_appimage })
+        false
+    })
 }
 
 #[tauri::command]

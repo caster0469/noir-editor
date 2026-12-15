@@ -380,11 +380,17 @@
     "downloadAndRestart": "ダウンロードして再起動",
     "downloading": "ダウンロード中… ({{progress}}%)",
     "downloadingUnknown": "ダウンロード中…",
-    "restarting": "再起動中…",
+    "installing": "インストールして再起動中…",
     "downloadLatest": "最新版をダウンロード",
-    "linuxDebNote": "Debian パッケージ (.deb) はアプリ内自動更新に対応していないため、GitHub Releases から最新版をダウンロードしてください。",
-    "error": "アップデートの確認に失敗しました: {{message}}",
-    "badge": "更新あり (v{{version}})",
-    "badgeTitle": "新しいバージョン v{{version}} が利用可能です（クリックして設定を開く）"
+    "linuxDebNote": "この環境（.deb パッケージ等）はアプリ内自動更新に対応していないため、GitHub Releases から最新版をダウンロードしてください。",
+    "badge": "v{{version}} が利用可能",
+    "badgeTitle": "新しいバージョン v{{version}} が利用可能です（クリックして設定を開く）",
+    "errors": {
+      "notPublished": "公開済みのアップデート情報（latest.json）が見つかりませんでした。",
+      "network": "ネットワークエラーが発生しました。接続を確認して再試行してください。",
+      "signature": "アップデートの署名検証に失敗しました。",
+      "generic": "アップデートに失敗しました: {{message}}",
+      "unknown": "不明なエラーによりアップデートに失敗しました。"
+    }
   }
 }
