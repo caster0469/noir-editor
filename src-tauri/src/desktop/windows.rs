@@ -238,7 +238,6 @@ fn build_editor(app: &AppHandle, label: &str) -> tauri::Result<()> {
         let editor = tauri::webview::WebviewBuilder::new(label, url)
             .disable_drag_drop_handler()
             .devtools(false)
-            .auto_resize()
             .on_navigation(move |url| trusted_url(url, dev.as_ref()))
             .on_new_window(|_, _| NewWindowResponse::Deny)
             .on_download(|_, _| false);
@@ -250,6 +249,17 @@ fn build_editor(app: &AppHandle, label: &str) -> tauri::Result<()> {
             let _ = window.destroy();
         }
         result?;
+        let resize_app = app.clone();
+        let resize_label = label.to_owned();
+        window.on_window_event(move |event| {
+            if matches!(event, tauri::WindowEvent::Resized(_)) {
+                let app = resize_app.clone();
+                let label = resize_label.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    super::preview::sync_bounds(&app, &label);
+                });
+            }
+        });
     }
     Ok(())
 }

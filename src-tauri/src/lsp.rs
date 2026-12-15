@@ -405,10 +405,16 @@ pub enum LspResponse {
 #[derive(Default)]
 pub struct LspManager {
     servers: Mutex<HashMap<LanguageServerKind, Arc<LspClient>>>,
+    starting: Mutex<HashMap<LanguageServerKind, Arc<Mutex<()>>>>,
     workspace: Mutex<Option<PathBuf>>,
 }
 
 impl LspManager {
+    fn language_lock(&self, language: LanguageServerKind) -> Arc<Mutex<()>> {
+        let mut map = self.starting.lock().unwrap_or_else(|p| p.into_inner());
+        Arc::clone(map.entry(language).or_default())
+    }
+
     pub fn ensure(
         &self,
         app: &AppHandle,
@@ -417,18 +423,16 @@ impl LspManager {
         language: LanguageServerKind,
     ) -> LspStatus {
         let next_workspace = workspace.map(Path::to_path_buf);
-        let workspace_changed = {
+        {
             let mut current = self.workspace.lock().unwrap_or_else(|p| p.into_inner());
             if *current != next_workspace {
-                *current = next_workspace.clone();
-                true
-            } else {
-                false
+                self.shutdown();
+                *current = next_workspace;
             }
-        };
-        if workspace_changed {
-            self.shutdown();
         }
+
+        let lang_lock = self.language_lock(language);
+        let _gate = lang_lock.lock().unwrap_or_else(|p| p.into_inner());
 
         if let Some(existing) = self
             .servers
@@ -1698,23 +1702,12 @@ pub fn resolve_server_candidate(
 
 fn resolve_server_binary_with_source(
     app_data_dir: Option<&Path>,
-    workspace: Option<&Path>,
+    _workspace: Option<&Path>,
     binary: &str,
 ) -> Option<(PathBuf, ServerInstallSource)> {
     let candidates = binary_candidates(binary);
 
-    // 1. Workspace node_modules/.bin
-    if let Some(root) = workspace {
-        let local_bin = root.join("node_modules").join(".bin");
-        for name in &candidates {
-            let candidate = local_bin.join(name);
-            if candidate.is_file() {
-                return Some((candidate, ServerInstallSource::System));
-            }
-        }
-    }
-
-    // 2. Noir managed directory (app_data_dir/lsp/<server-id>)
+    // 1. Noir managed directory (app_data_dir/lsp/<server-id>)
     if let Some(lsp_root) = managed_lsp_root(app_data_dir) {
         for &id in ManagedServerId::ALL {
             let server_dir = lsp_root.join(id.dir_name());

@@ -42,6 +42,7 @@ import { filePathFacet, lspEditorExtensions } from './lsp'
 export const preferencesCompartment = new Compartment()
 export const languageCompartment = new Compartment()
 export const phrasesCompartment = new Compartment()
+export const filePathCompartment = new Compartment()
 
 const shared = [
   noirEditorTheme,
@@ -115,7 +116,7 @@ export function createEditorState(
     doc: document.text,
     extensions: [
       ...shared,
-      filePathFacet.of(document.path),
+      filePathCompartment.of(filePathFacet.of(document.path)),
       listener,
       preferencesCompartment.of(editorPreferences(preferences)),
       languageCompartment.of(language),
