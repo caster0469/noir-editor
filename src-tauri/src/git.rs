@@ -287,7 +287,11 @@ pub fn status(workspace_root: Option<&Path>) -> Result<GitStatus, GitError> {
             index += 1;
         }
 
-        let full_path = toplevel.join(&rel_path).to_string_lossy().into_owned();
+        let mut full_path_buf = toplevel.clone();
+        for part in rel_path.split('/').filter(|part| !part.is_empty()) {
+            full_path_buf.push(part);
+        }
+        let full_path = full_path_buf.to_string_lossy().into_owned();
         if x == '?' && y == '?' {
             changes.push(GitChange {
                 path: rel_path,

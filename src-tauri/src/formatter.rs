@@ -126,6 +126,7 @@ fn run_stdin_formatter(
 #[serde(rename_all = "snake_case")]
 pub enum PrettierSource {
     NotInstalled,
+    #[allow(dead_code)]
     Workspace,
     Managed,
     System,
@@ -156,14 +157,6 @@ fn prettier_candidates() -> &'static [&'static str] {
     {
         &["prettier"]
     }
-}
-
-fn find_workspace_prettier(root: Option<&Path>) -> Option<PathBuf> {
-    let bin_dir = root?.join("node_modules").join(".bin");
-    prettier_candidates()
-        .iter()
-        .map(|name| bin_dir.join(name))
-        .find(|path| path.is_file())
 }
 
 fn managed_prettier_dir(app_data_dir: Option<&Path>) -> Option<PathBuf> {
@@ -224,15 +217,8 @@ fn clean_npm_env(command: &mut Command) {
 
 pub fn prettier_status(
     app_data_dir: Option<&Path>,
-    workspace_root: Option<&Path>,
+    _workspace_root: Option<&Path>,
 ) -> PrettierStatus {
-    if let Some(path) = find_workspace_prettier(workspace_root) {
-        return PrettierStatus {
-            source: PrettierSource::Workspace,
-            executable: Some(path.to_string_lossy().into_owned()),
-            can_install: false,
-        };
-    }
     if let Some(path) = find_managed_prettier(app_data_dir) {
         return PrettierStatus {
             source: PrettierSource::Managed,
@@ -335,7 +321,6 @@ pub fn format_text(
         FormatterKind::Prettier => {
             let args = ["--stdin-filepath", path_str.as_ref()];
             let candidates = [
-                find_workspace_prettier(workspace_root),
                 find_managed_prettier(app_data_dir),
                 find_global_prettier(),
             ];

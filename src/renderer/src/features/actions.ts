@@ -328,7 +328,7 @@ async function saveTab(id: number, copy = false) {
       }
     })
     if (copy) {
-      editor?.renameState(id, savedFile.name)
+      editor?.renameState(id, savedFile.name, savedFile.path)
       notifyLspClose(tab.file.path)
       notifyLspOpen(savedFile.path, (now ?? doc).toString())
       await syncWatch()
@@ -498,13 +498,18 @@ export async function renameEntry(entry: Entry, parent: string, name: string) {
     within(entry.path, tab.file.path)
   )
   for (const tab of affected) {
+    const oldPath = tab.file.path
+    const newPath = move(oldPath)
     const file = {
       ...tab.file,
-      path: move(tab.file.path),
-      name: tab.file.path === entry.path ? moved.name : tab.file.name
+      path: newPath,
+      name: oldPath === entry.path ? moved.name : tab.file.name
     }
     patchTab(tab.id, (current) => ({ ...current, file }))
-    editor?.renameState(tab.id, file.name)
+    editor?.renameState(tab.id, file.name, newPath)
+    notifyLspClose(oldPath)
+    const text = editor?.getState(tab.id)?.doc.toString() ?? tab.file.text
+    notifyLspOpen(newPath, text)
   }
   const { expanded, directories } = session()
   setSession({

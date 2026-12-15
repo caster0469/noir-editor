@@ -98,17 +98,20 @@ fn child_builder(
     token: u64,
     target: Url,
     process: Arc<Process>,
+    auto_resize: bool,
 ) -> Result<WebviewBuilder<tauri::Wry>> {
     let blank = Url::parse("about:blank").map_err(|_| Error::Io)?;
-    let child = WebviewBuilder::new(format!("preview-{token}"), WebviewUrl::External(blank))
+    let mut child = WebviewBuilder::new(format!("preview-{token}"), WebviewUrl::External(blank))
         .incognito(true)
         .devtools(false)
         .disable_drag_drop_handler()
-        .auto_resize()
         .on_navigation(move |url| process.can_open_url() && allows(&target, url))
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .on_download(|_, _| false)
         .on_permission_request(|_, _| PermissionResponse::Deny);
+    if auto_resize {
+        child = child.auto_resize();
+    }
 
     // Use a dedicated environment as well as an InPrivate profile.
     #[cfg(windows)]
@@ -139,7 +142,8 @@ impl Preview {
         }
         let token = NEXT.fetch_add(1, Ordering::Relaxed);
         let owner = editor.window();
-        let builder = || child_builder(editor, token, target.clone(), process.clone());
+        let builder =
+            |auto_resize| child_builder(editor, token, target.clone(), process.clone(), auto_resize);
         // GTK's default GtkBox ignores child positions. Keep the separate host
         // there and on macOS until the native layout is verified.
         let embedded = requested_width.filter(|_| cfg!(windows)).and_then(|width| {
@@ -148,7 +152,7 @@ impl Preview {
             // Keep the native view outside the client area until layout is applied.
             let view = owner
                 .add_child(
-                    builder().ok()?.focused(false),
+                    builder(false).ok()?.focused(false),
                     PhysicalPosition::new(size.width as i32, 0),
                     PhysicalSize::new(1, 1),
                 )
@@ -158,7 +162,7 @@ impl Preview {
         let (view, host, width) = if let Some((view, width)) = embedded {
             (view, None, Some(width))
         } else {
-            let child = builder()?;
+            let child = builder(true)?;
             let host = separate_host(&owner, token, &target)?;
             let result = host
                 .inner_size()
@@ -391,6 +395,32 @@ pub fn owner_closed(session: Arc<Session>) {
             let _ = preview.close(None);
         }
     });
+}
+
+#[cfg(windows)]
+pub(super) fn sync_bounds(app: &tauri::AppHandle, label: &str) {
+    let Ok(session) = app.state::<windows::State>().session(label) else {
+        return;
+    };
+    let Ok(current) = lock(&session.preview) else {
+        return;
+    };
+    let Some(editor) = app.get_webview(label) else {
+        return;
+    };
+    if let Some(preview) = current.as_ref()
+        && let Some(width) = preview.width
+    {
+        if preview.visible {
+            let _ = preview.layout(&editor, width);
+        } else {
+            let _ = preview.restore_editor(&editor);
+        }
+        return;
+    }
+    if let Ok(size) = editor.window().inner_size() {
+        let _ = editor.set_bounds(rect(0, size.width, size.height));
+    }
 }
 
 #[cfg(test)]

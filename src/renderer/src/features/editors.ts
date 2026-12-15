@@ -19,6 +19,7 @@ import { sameContent, syncEndings } from '../stores/tabs'
 import {
   createEditorState,
   editorPreferences,
+  filePathCompartment,
   japanesePhrases,
   languageCompartment,
   phrasesCompartment,
@@ -27,6 +28,7 @@ import {
 import { loadLanguage } from './languages'
 import {
   collectSyntaxDiagnostics,
+  filePathFacet,
   isLspActiveForPath,
   lspLanguageForPath,
   scheduleLspChange,
@@ -333,7 +335,10 @@ export function handleLspStatusChange(
   }
 }
 
-export function renameState(id: number, name: string) {
+export function renameState(id: number, name: string, path?: string) {
+  if (path !== undefined) {
+    reconfigure(id, [filePathCompartment.reconfigure(filePathFacet.of(path))])
+  }
   void updateLanguage(id, name)
 }
 
