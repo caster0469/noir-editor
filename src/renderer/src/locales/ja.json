@@ -211,6 +211,7 @@
       "keychain": "OS キーチェーンにアクセスできませんでした: {{message}}",
       "network": "GitHub との通信でネットワークエラーが発生しました: {{message}}",
       "api": "GitHub エラー: {{message}}",
+      "rateLimit": "GitHub のアクセス制限に達しました。数分待ってから再試行してください。",
       "clipboard": "クリップボードにコピーできませんでした。"
     },
     "clone": {

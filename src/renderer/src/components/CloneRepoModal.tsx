@@ -2,11 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2, Lock, LogIn, RefreshCw, Search, X } from 'lucide-react'
 import type {
   GitError,
-  GitHubAuthError,
   GitHubRepository,
   GitHubUser
 } from '../../../shared/ipc'
 import { run, syncProject } from '../features/actions'
+import { formatGitHubError } from '../features/githubError'
 import { locale } from '../locales'
 import {
   githubCloneRepository,
@@ -14,25 +14,6 @@ import {
   githubPickCloneDestination
 } from '../services/platform'
 import { IconButton } from './IconButton'
-
-function formatGitHubError(error: GitHubAuthError): string {
-  switch (error.code) {
-    case 'missingClientId':
-      return locale.t('github.errors.missingClientId')
-    case 'noPendingFlow':
-      return locale.t('github.errors.noPendingFlow')
-    case 'notAuthenticated':
-      return locale.t('github.errors.notAuthenticated')
-    case 'invalidUrl':
-      return locale.t('github.errors.invalidUrl')
-    case 'keychain':
-      return locale.t('github.errors.keychain', { message: error.message })
-    case 'network':
-      return locale.t('github.errors.network', { message: error.message })
-    case 'api':
-      return locale.t('github.errors.api', { message: error.message })
-  }
-}
 
 function formatGitError(error: GitError): string {
   switch (error.code) {

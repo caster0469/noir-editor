@@ -16,11 +16,11 @@ import type {
   GitChange,
   GitChangeStatus,
   GitError,
-  GitHubAuthError,
   GitHubPrListResult,
   GitStatus
 } from '../../../shared/ipc'
 import { openPath, run } from '../features/actions'
+import { formatGitHubError } from '../features/githubError'
 import { locale } from '../locales'
 import {
   gitBranches,
@@ -115,41 +115,25 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
     [t]
   )
 
-  const formatGitHubError = useCallback(
-    (err: GitHubAuthError) => {
-      switch (err.code) {
-        case 'missingClientId':
-          return t('github.errors.missingClientId')
-        case 'noPendingFlow':
-          return t('github.errors.noPendingFlow')
-        case 'notAuthenticated':
-          return t('github.errors.notAuthenticated')
-        case 'invalidUrl':
-          return t('github.errors.invalidUrl')
-        case 'keychain':
-          return t('github.errors.keychain', { message: err.message })
-        case 'network':
-          return t('github.errors.network', { message: err.message })
-        case 'api':
-          return t('github.errors.api', { message: err.message })
+  const refreshPullRequests = useCallback(
+    async (options?: { force?: boolean }) => {
+      setPrLoading(true)
+      try {
+        const result = await githubListPullRequests({
+          cacheKey: project?.path ?? '',
+          force: options?.force
+        })
+        if (!result.ok) {
+          setError(formatGitHubError(result.error))
+          return
+        }
+        setPrList(result.value)
+      } finally {
+        setPrLoading(false)
       }
     },
-    [t]
+    [project?.path]
   )
-
-  const refreshPullRequests = useCallback(async () => {
-    setPrLoading(true)
-    try {
-      const result = await githubListPullRequests()
-      if (!result.ok) {
-        setError(formatGitHubError(result.error))
-        return
-      }
-      setPrList(result.value)
-    } finally {
-      setPrLoading(false)
-    }
-  }, [formatGitHubError])
 
   const refresh = useCallback(async () => {
     const statusResult = await gitStatus()
@@ -219,10 +203,9 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
   }, [branches, status?.branch])
 
   useEffect(() => {
-    if (status?.state === 'ready' && activeTab === 'pullRequests') {
-      void refreshPullRequests()
-    }
-  }, [activeTab, project?.path, refreshPullRequests, status?.state])
+    setPrList(null)
+    setActiveTab('changes')
+  }, [project?.path])
 
   useEffect(() => {
     if (branchOptions.length === 0) return
@@ -249,10 +232,17 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
     }
   }
 
+  function handleSelectTab(tab: 'changes' | 'pullRequests') {
+    setActiveTab(tab)
+    if (tab === 'pullRequests' && status?.state === 'ready') {
+      void refreshPullRequests()
+    }
+  }
+
   async function handleRefresh() {
     await refresh()
     if (activeTab === 'pullRequests') {
-      await refreshPullRequests()
+      await refreshPullRequests({ force: true })
     }
   }
 
@@ -305,7 +295,7 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
       setPrBody('')
       setPrDraft(false)
       setCreatingPr(false)
-      await refreshPullRequests()
+      await refreshPullRequests({ force: true })
     } finally {
       setBusy(false)
     }
@@ -414,7 +404,7 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
                 role="tab"
                 className="sc-tab"
                 aria-selected={activeTab === 'changes'}
-                onClick={() => setActiveTab('changes')}
+                onClick={() => handleSelectTab('changes')}
               >
                 {t('git.pr.changesTab')}
               </button>
@@ -423,7 +413,7 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
                 role="tab"
                 className="sc-tab"
                 aria-selected={activeTab === 'pullRequests'}
-                onClick={() => setActiveTab('pullRequests')}
+                onClick={() => handleSelectTab('pullRequests')}
               >
                 {t('git.pr.tab')}
               </button>

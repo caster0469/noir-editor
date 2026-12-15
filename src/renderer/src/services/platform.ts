@@ -282,22 +282,70 @@ async function callGitHubPr<TValue>(
   }
 }
 
-export function githubListPullRequests(): Promise<
-  GitHubResult<GitHubPrListResult>
-> {
-  return callGitHubPr<GitHubPrListResult>({ operation: 'list' }, 'list')
+const PR_LIST_CACHE_TTL_MS = 60_000
+
+const prListCache = new Map<
+  string,
+  { value: GitHubPrListResult; expiresAt: number }
+>()
+const inFlightPrList = new Map<
+  string,
+  Promise<GitHubResult<GitHubPrListResult>>
+>()
+
+export function githubListPullRequests(options?: {
+  cacheKey?: string
+  force?: boolean
+}): Promise<GitHubResult<GitHubPrListResult>> {
+  const key = options?.cacheKey ?? 'default'
+
+  if (!options?.force) {
+    const cached = prListCache.get(key)
+    if (cached && Date.now() < cached.expiresAt) {
+      return Promise.resolve({ ok: true, value: cached.value })
+    }
+  }
+
+  const inFlight = inFlightPrList.get(key)
+  if (inFlight) {
+    return inFlight
+  }
+
+  const request = callGitHubPr<GitHubPrListResult>(
+    { operation: 'list' },
+    'list'
+  )
+    .then((result) => {
+      if (result.ok && result.value.state === 'ready') {
+        prListCache.set(key, {
+          value: result.value,
+          expiresAt: Date.now() + PR_LIST_CACHE_TTL_MS
+        })
+      }
+      return result
+    })
+    .finally(() => {
+      inFlightPrList.delete(key)
+    })
+
+  inFlightPrList.set(key, request)
+  return request
 }
 
-export function githubCreatePullRequest(input: {
+export async function githubCreatePullRequest(input: {
   title: string
   body: string
   base: string
   draft: boolean
 }): Promise<GitHubResult<GitHubPullRequest>> {
-  return callGitHubPr<GitHubPullRequest>(
+  const result = await callGitHubPr<GitHubPullRequest>(
     { operation: 'create', ...input },
     'created'
   )
+  if (result.ok) {
+    prListCache.clear()
+  }
+  return result
 }
 
 export async function githubOpenPullRequestUrl(
