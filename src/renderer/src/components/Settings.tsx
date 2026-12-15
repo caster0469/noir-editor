@@ -178,7 +178,8 @@ export function Settings({
     'minimap',
     'showDotfiles',
     'formatOnSave',
-    'autoSave'
+    'autoSave',
+    'restoreSession'
   ] as const
   return (
     <dialog
@@ -296,8 +297,8 @@ export function Settings({
               <input
                 type="checkbox"
                 checked={
-                  key === 'minimap'
-                    ? (current.minimap ?? true)
+                  key === 'minimap' || key === 'restoreSession'
+                    ? (current[key] ?? true)
                     : current[key]
                 }
                 onChange={(event) => patch({ [key]: event.target.checked })}

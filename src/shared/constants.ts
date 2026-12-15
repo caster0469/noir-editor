@@ -26,7 +26,8 @@ export const defaultSettings: Settings = {
     minimap: true,
     showDotfiles: false,
     formatOnSave: false,
-    autoSave: false
+    autoSave: false,
+    restoreSession: true
   },
   recent: []
 }

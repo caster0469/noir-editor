@@ -46,6 +46,7 @@
   "dotfiles": "Show dotfiles",
   "formatOnSave": "Format on save",
   "autoSave": "Auto save",
+  "restoreSession": "Restore session on startup",
   "apply": "Apply Settings",
   "settingsSaved": "Settings saved",
   "initializing": "Opening Noir…",
