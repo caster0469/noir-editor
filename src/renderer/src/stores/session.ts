@@ -16,10 +16,10 @@ type Directory = { entries: Entry[]; loading?: boolean; error?: ErrorCode }
 export type UpdateStatus =
   | 'idle'
   | 'checking'
-  | 'available'
   | 'upToDate'
+  | 'available'
   | 'downloading'
-  | 'ready'
+  | 'installing'
   | 'error'
 
 export interface UpdaterState {
@@ -28,7 +28,7 @@ export interface UpdaterState {
   downloadedBytes?: number
   totalBytes?: number
   errorMessage?: string
-  isLinuxDeb: boolean
+  autoUpdateSupported: boolean
 }
 
 interface Session {
@@ -86,7 +86,7 @@ export const useSession = create<Session>(() => ({
   lspStatus: {},
   showSettings: false,
   showQuickOpen: false,
-  updater: { status: 'idle', isLinuxDeb: false }
+  updater: { status: 'idle', autoUpdateSupported: false }
 }))
 
 export const session = useSession.getState

@@ -704,15 +704,10 @@ export function installPrettier(): Promise<Result<PrettierInstallResult>> {
   return runnerCall<PrettierInstallResult>('install_prettier', {})
 }
 
-export interface UpdaterEnvironment {
-  os: 'macos' | 'windows' | 'linux' | 'other'
-  isAppImage: boolean
-}
-
-export async function getUpdaterEnvironment(): Promise<UpdaterEnvironment> {
+export async function isAutoUpdateSupported(): Promise<boolean> {
   try {
-    return await invoke<UpdaterEnvironment>('updater_environment')
+    return await invoke<boolean>('is_auto_update_supported')
   } catch {
-    return { os: 'other', isAppImage: false }
+    return false
   }
 }

@@ -380,11 +380,17 @@
     "downloadAndRestart": "Download and Restart",
     "downloading": "Downloading… ({{progress}}%)",
     "downloadingUnknown": "Downloading…",
-    "restarting": "Restarting…",
+    "installing": "Installing & restarting…",
     "downloadLatest": "Download Latest Version",
-    "linuxDebNote": "In-app auto-update is not available for Debian packages (.deb). Download the latest release from GitHub Releases.",
-    "error": "Could not check for updates: {{message}}",
-    "badge": "Update (v{{version}})",
-    "badgeTitle": "Version v{{version}} is available (click to open Settings)"
+    "linuxDebNote": "In-app auto-update is not available in this environment (such as .deb packages). Download the latest release from GitHub Releases.",
+    "badge": "v{{version}} available",
+    "badgeTitle": "Version v{{version}} is available (click to open Settings)",
+    "errors": {
+      "notPublished": "No published update manifest (latest.json) was found yet.",
+      "network": "Network error. Check your internet connection and try again.",
+      "signature": "Update signature verification failed.",
+      "generic": "Update failed: {{message}}",
+      "unknown": "Update failed due to an unknown error."
+    }
   }
 }

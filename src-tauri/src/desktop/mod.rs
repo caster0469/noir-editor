@@ -41,7 +41,7 @@ pub fn run() -> tauri::Result<()> {
             commands::format_code,
             commands::prettier_status,
             commands::install_prettier,
-            commands::updater_environment
+            commands::is_auto_update_supported
         ])
         .setup(|app| {
             let path = app.path().app_config_dir()?.join("settings.json");

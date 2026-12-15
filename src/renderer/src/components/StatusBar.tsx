@@ -50,7 +50,7 @@ export function StatusBar() {
   const hasUpdate =
     (updater.status === 'available' ||
       updater.status === 'downloading' ||
-      updater.status === 'ready') &&
+      updater.status === 'installing') &&
     Boolean(updater.availableVersion)
   return (
     <footer className="statusbar">
