@@ -304,6 +304,10 @@ pub async fn github_pr(
     })??;
 
     match request {
+        crate::github::PrRequest::RepoInfo => {
+            let info = crate::github::get_pr_repo_info(root).await?;
+            Ok(crate::github::PrResponse::RepoInfo(info))
+        }
         crate::github::PrRequest::List => {
             let result = crate::github::list_pull_requests(root).await?;
             Ok(crate::github::PrResponse::List(result))
@@ -316,6 +320,10 @@ pub async fn github_pr(
         } => {
             let created = crate::github::create_pull_request(root, title, body, base, draft).await?;
             Ok(crate::github::PrResponse::Created(created))
+        }
+        crate::github::PrRequest::Checkout { head_ref } => {
+            crate::github::checkout_pull_request(root, head_ref).await?;
+            Ok(crate::github::PrResponse::Ack)
         }
         crate::github::PrRequest::OpenUrl { url } => {
             let parsed = crate::github::validate_github_url(&url)?;

@@ -500,14 +500,25 @@ pub enum PrRepoState {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct GitHubPrRepoInfo {
+    pub state: PrRepoState,
+    pub owner: Option<String>,
+    pub repo: Option<String>,
+    pub default_branch: Option<String>,
+    pub branches: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GitHubPullRequest {
     pub number: u64,
     pub title: String,
-    pub head_branch: String,
-    pub base_branch: String,
+    pub head_ref: String,
+    pub base_ref: String,
     pub author: String,
-    pub url: String,
     pub draft: bool,
+    pub html_url: String,
+    pub updated_at: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -522,12 +533,17 @@ pub struct PrListResult {
 #[derive(Deserialize)]
 #[serde(tag = "operation", rename_all = "camelCase", deny_unknown_fields)]
 pub enum PrRequest {
+    RepoInfo,
     List,
     Create {
         title: String,
         body: String,
         base: String,
         draft: bool,
+    },
+    #[serde(rename_all = "camelCase")]
+    Checkout {
+        head_ref: String,
     },
     OpenUrl {
         url: String,
@@ -537,9 +553,20 @@ pub enum PrRequest {
 #[derive(Serialize)]
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
 pub enum PrResponse {
+    RepoInfo(GitHubPrRepoInfo),
     List(PrListResult),
     Created(GitHubPullRequest),
     Ack,
+}
+
+#[derive(Deserialize)]
+struct GitHubRepoDetailApi {
+    default_branch: String,
+}
+
+#[derive(Deserialize)]
+struct GitHubBranchApi {
+    name: String,
 }
 
 #[derive(Deserialize)]
@@ -559,20 +586,10 @@ struct GitHubPrApi {
     title: String,
     html_url: String,
     draft: Option<bool>,
+    updated_at: String,
     user: Option<GitHubPrAuthorApi>,
     head: GitHubPrBranchApi,
     base: GitHubPrBranchApi,
-}
-
-#[derive(Deserialize)]
-struct GitHubApiErrorDetail {
-    message: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct GitHubApiErrorBody {
-    message: Option<String>,
-    errors: Option<Vec<GitHubApiErrorDetail>>,
 }
 
 #[derive(Serialize)]
@@ -589,33 +606,162 @@ impl From<GitHubPrApi> for GitHubPullRequest {
         Self {
             number: pr.number,
             title: pr.title,
-            head_branch: pr.head.branch_ref,
-            base_branch: pr.base.branch_ref,
+            head_ref: pr.head.branch_ref,
+            base_ref: pr.base.branch_ref,
             author: pr
                 .user
                 .map(|user| user.login)
                 .unwrap_or_else(|| "unknown".to_string()),
-            url: pr.html_url,
             draft: pr.draft.unwrap_or(false),
+            html_url: pr.html_url,
+            updated_at: pr.updated_at,
         }
+    }
+}
+
+fn decode_html_entities(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(amp_idx) = rest.find('&') {
+        out.push_str(&rest[..amp_idx]);
+        let after_amp = &rest[amp_idx..];
+        if let Some(semi_idx) = after_amp.find(';') {
+            let entity = &after_amp[1..semi_idx];
+            let decoded_char = match entity {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                _ if entity.starts_with("#x") || entity.starts_with("#X") => {
+                    u32::from_str_radix(&entity[2..], 16)
+                        .ok()
+                        .and_then(char::from_u32)
+                }
+                _ if let Some(digits) = entity.strip_prefix('#') => {
+                    digits.parse::<u32>().ok().and_then(char::from_u32)
+                }
+                _ => None,
+            };
+            if let Some(ch) = decoded_char {
+                out.push(ch);
+                rest = &after_amp[semi_idx + 1..];
+                continue;
+            }
+        }
+        out.push('&');
+        rest = &rest[amp_idx + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn is_rate_limit_text(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    lower.contains("rate limit") || lower.contains("secondary rate limit")
+}
+
+fn format_api_error_message(
+    status: reqwest::StatusCode,
+    rate_limit_remaining: Option<&str>,
+    body_text: &str,
+) -> String {
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS
+        || (status == reqwest::StatusCode::FORBIDDEN && rate_limit_remaining == Some("0"))
+    {
+        return "GitHub API rate limit exceeded".to_string();
+    }
+
+    let parsed: serde_json::Value = match serde_json::from_str(body_text) {
+        Ok(value) => value,
+        Err(_) => {
+            if is_rate_limit_text(body_text) {
+                return "GitHub API rate limit exceeded".to_string();
+            }
+            return format!("GitHub API returned HTTP {status}");
+        }
+    };
+
+    let top_message = parsed
+        .get("message")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let mut details: Vec<String> = Vec::new();
+    if let Some(errors) = parsed.get("errors").and_then(|v| v.as_array()) {
+        for item in errors {
+            if let Some(text) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                details.push(text.to_string());
+            } else if let Some(msg) = item
+                .get("message")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                details.push(msg.to_string());
+            } else if let Some(code) = item
+                .get("code")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                if let Some(field) = item
+                    .get("field")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    details.push(format!("{field}: {code}"));
+                } else {
+                    details.push(code.to_string());
+                }
+            }
+        }
+    }
+
+    let raw = if !details.is_empty() {
+        let joined = details.join("; ");
+        match top_message {
+            Some(msg) if !msg.eq_ignore_ascii_case("Validation Failed") && !joined.contains(msg) => {
+                format!("{msg}: {joined}")
+            }
+            _ => joined,
+        }
+    } else if let Some(msg) = top_message {
+        msg.to_string()
+    } else {
+        format!("GitHub API returned HTTP {status}")
+    };
+
+    let decoded = decode_html_entities(&raw);
+    if is_rate_limit_text(&decoded) {
+        return "GitHub API rate limit exceeded".to_string();
+    }
+
+    let normalized = decoded.split_whitespace().collect::<Vec<_>>().join(" ");
+    if normalized.is_empty() {
+        return format!("GitHub API returned HTTP {status}");
+    }
+
+    const MAX_LEN: usize = 240;
+    if normalized.chars().count() > MAX_LEN {
+        let truncated: String = normalized.chars().take(MAX_LEN - 1).collect();
+        format!("{truncated}…")
+    } else {
+        normalized
     }
 }
 
 async fn extract_api_error(response: reqwest::Response) -> String {
     let status = response.status();
-    if let Ok(body) = response.json::<GitHubApiErrorBody>().await {
-        if let Some(detail) = body
-            .errors
-            .as_ref()
-            .and_then(|errors| errors.iter().find_map(|item| item.message.as_ref()))
-        {
-            return detail.clone();
-        }
-        if let Some(message) = body.message {
-            return message;
-        }
-    }
-    format!("GitHub API returned HTTP {status}")
+    let rate_limit_remaining = response
+        .headers()
+        .get("x-ratelimit-remaining")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string);
+    let body_text = response.text().await.unwrap_or_default();
+    format_api_error_message(status, rate_limit_remaining.as_deref(), &body_text)
 }
 
 enum WorkspaceRepoInfo {
@@ -623,6 +769,22 @@ enum WorkspaceRepoInfo {
     NoWorkspace,
     NotARepository,
     NotGitHubRemote,
+}
+
+fn map_git_error(error: crate::git::GitError) -> GitHubError {
+    match error {
+        crate::git::GitError::Io { message }
+        | crate::git::GitError::CommandFailed { message }
+        | crate::git::GitError::InvalidInput { message } => GitHubError::Api { message },
+        crate::git::GitError::NoWorkspace => GitHubError::Api {
+            message: "No workspace is open".to_string(),
+        },
+        crate::git::GitError::NotARepository | crate::git::GitError::GitNotInstalled => {
+            GitHubError::Api {
+                message: "Not a git repository".to_string(),
+            }
+        }
+    }
 }
 
 async fn resolve_workspace_repo(
@@ -646,10 +808,144 @@ async fn resolve_workspace_repo(
         Err(crate::git::GitError::NotARepository | crate::git::GitError::GitNotInstalled) => {
             Ok(WorkspaceRepoInfo::NotARepository)
         }
-        Err(crate::git::GitError::Io { message } | crate::git::GitError::CommandFailed { message } | crate::git::GitError::InvalidInput { message }) => {
-            Err(GitHubError::Api { message })
+        Err(error) => Err(map_git_error(error)),
+    }
+}
+
+pub async fn get_pr_repo_info(
+    workspace_root: Option<std::path::PathBuf>,
+) -> Result<GitHubPrRepoInfo, GitHubError> {
+    let repo = match resolve_workspace_repo(workspace_root).await? {
+        WorkspaceRepoInfo::Ready(repo) => repo,
+        WorkspaceRepoInfo::NoWorkspace => {
+            return Ok(GitHubPrRepoInfo {
+                state: PrRepoState::NoWorkspace,
+                owner: None,
+                repo: None,
+                default_branch: None,
+                branches: Vec::new(),
+            });
+        }
+        WorkspaceRepoInfo::NotARepository => {
+            return Ok(GitHubPrRepoInfo {
+                state: PrRepoState::NotARepository,
+                owner: None,
+                repo: None,
+                default_branch: None,
+                branches: Vec::new(),
+            });
+        }
+        WorkspaceRepoInfo::NotGitHubRemote => {
+            return Ok(GitHubPrRepoInfo {
+                state: PrRepoState::NotGitHubRemote,
+                owner: None,
+                repo: None,
+                default_branch: None,
+                branches: Vec::new(),
+            });
+        }
+    };
+
+    let Some(token) = load_token()? else {
+        return Ok(GitHubPrRepoInfo {
+            state: PrRepoState::NotAuthenticated,
+            owner: Some(repo.owner),
+            repo: Some(repo.repo),
+            default_branch: None,
+            branches: Vec::new(),
+        });
+    };
+
+    let client = http_client()?;
+    let repo_url = format!("https://api.github.com/repos/{}/{}", repo.owner, repo.repo);
+    let branches_url = format!(
+        "https://api.github.com/repos/{}/{}/branches?per_page=100",
+        repo.owner, repo.repo
+    );
+
+    let repo_req = client
+        .get(&repo_url)
+        .bearer_auth(&token)
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .send();
+    let branches_req = client
+        .get(&branches_url)
+        .bearer_auth(&token)
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .send();
+
+    let repo_task = tauri::async_runtime::spawn(repo_req);
+    let branches_task = tauri::async_runtime::spawn(branches_req);
+
+    let repo_response = repo_task
+        .await
+        .map_err(|error| GitHubError::Api {
+            message: error.to_string(),
+        })?
+        .map_err(|error| GitHubError::Network {
+            message: error.to_string(),
+        })?;
+    let branches_response = branches_task
+        .await
+        .map_err(|error| GitHubError::Api {
+            message: error.to_string(),
+        })?
+        .map_err(|error| GitHubError::Network {
+            message: error.to_string(),
+        })?;
+
+    if repo_response.status() == reqwest::StatusCode::UNAUTHORIZED
+        || branches_response.status() == reqwest::StatusCode::UNAUTHORIZED
+    {
+        return Ok(GitHubPrRepoInfo {
+            state: PrRepoState::NotAuthenticated,
+            owner: Some(repo.owner),
+            repo: Some(repo.repo),
+            default_branch: None,
+            branches: Vec::new(),
+        });
+    }
+
+    if !repo_response.status().is_success() {
+        let message = extract_api_error(repo_response).await;
+        return Err(GitHubError::Api { message });
+    }
+    if !branches_response.status().is_success() {
+        let message = extract_api_error(branches_response).await;
+        return Err(GitHubError::Api { message });
+    }
+
+    let detail = repo_response
+        .json::<GitHubRepoDetailApi>()
+        .await
+        .map_err(|error| GitHubError::Api {
+            message: error.to_string(),
+        })?;
+    let remote_branches = branches_response
+        .json::<Vec<GitHubBranchApi>>()
+        .await
+        .map_err(|error| GitHubError::Api {
+            message: error.to_string(),
+        })?;
+
+    let default_branch = detail.default_branch;
+    let mut branches = Vec::with_capacity(remote_branches.len() + 1);
+    branches.push(default_branch.clone());
+    for item in remote_branches {
+        if item.name != default_branch && !branches.contains(&item.name) {
+            branches.push(item.name);
         }
     }
+
+    Ok(GitHubPrRepoInfo {
+        state: PrRepoState::Ready,
+        owner: Some(repo.owner),
+        repo: Some(repo.repo),
+        default_branch: Some(default_branch),
+        branches,
+    })
 }
 
 pub async fn list_pull_requests(
@@ -759,27 +1055,16 @@ pub async fn create_pull_request(
 
     let (repo_info, head_branch) = {
         let root_for_repo = workspace_root.clone();
+        let root_for_branch = workspace_root.clone();
         let repo_info = resolve_workspace_repo(root_for_repo).await?;
         let head = tauri::async_runtime::spawn_blocking(move || {
-            crate::git::current_branch_name(workspace_root.as_deref())
+            crate::git::current_branch_name(root_for_branch.as_deref())
         })
         .await
         .map_err(|_| GitHubError::Api {
             message: "Failed to resolve current branch".to_string(),
         })?
-        .map_err(|error| match error {
-            crate::git::GitError::Io { message }
-            | crate::git::GitError::CommandFailed { message }
-            | crate::git::GitError::InvalidInput { message } => GitHubError::Api { message },
-            crate::git::GitError::NoWorkspace => GitHubError::Api {
-                message: "No workspace is open".to_string(),
-            },
-            crate::git::GitError::NotARepository | crate::git::GitError::GitNotInstalled => {
-                GitHubError::Api {
-                    message: "Not a git repository".to_string(),
-                }
-            }
-        })?;
+        .map_err(map_git_error)?;
         (repo_info, head)
     };
 
@@ -808,11 +1093,26 @@ pub async fn create_pull_request(
         });
     };
 
-    let Some(token) = load_token()? else {
+    if head == trimmed_base {
         return Err(GitHubError::Api {
-            message: "Not signed in to GitHub".to_string(),
+            message: "Head branch and base branch must be different".to_string(),
         });
+    }
+
+    let Some(token) = load_token()? else {
+        return Err(GitHubError::NotAuthenticated);
     };
+
+    let push_root = workspace_root.clone();
+    let push_head = head.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::git::push_branch(push_root.as_deref(), &push_head)
+    })
+    .await
+    .map_err(|_| GitHubError::Api {
+        message: "Failed to push current branch".to_string(),
+    })?
+    .map_err(map_git_error)?;
 
     let client = http_client()?;
     let url = format!(
@@ -839,6 +1139,10 @@ pub async fn create_pull_request(
             message: error.to_string(),
         })?;
 
+    if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(GitHubError::NotAuthenticated);
+    }
+
     if !response.status().is_success() {
         let message = extract_api_error(response).await;
         return Err(GitHubError::Api { message });
@@ -852,6 +1156,27 @@ pub async fn create_pull_request(
         })?;
 
     Ok(GitHubPullRequest::from(created))
+}
+
+pub async fn checkout_pull_request(
+    workspace_root: Option<std::path::PathBuf>,
+    head_ref: String,
+) -> Result<(), GitHubError> {
+    let trimmed = head_ref.trim().to_string();
+    if trimmed.is_empty() {
+        return Err(GitHubError::Api {
+            message: "Branch name is required".to_string(),
+        });
+    }
+
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::git::checkout_remote_branch(workspace_root.as_deref(), &trimmed)
+    })
+    .await
+    .map_err(|_| GitHubError::Api {
+        message: "Failed to checkout pull request branch".to_string(),
+    })?
+    .map_err(map_git_error)
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -974,5 +1299,34 @@ mod tests {
         assert!(validate_github_url("https://github.com/caster0469/noir-editor/pull/1").is_ok());
         assert!(validate_github_url("http://github.com/caster0469/noir-editor/pull/1").is_err());
         assert!(validate_github_url("https://evil.example/caster0469/noir-editor").is_err());
+    }
+
+    #[test]
+    fn decodes_html_entities_and_formats_github_errors() {
+        assert_eq!(
+            decode_html_entities("No commits between main and feat&#x2F;test &amp; &#x27;ok&#39;"),
+            "No commits between main and feat/test & 'ok'"
+        );
+
+        let validation = format_api_error_message(
+            reqwest::StatusCode::UNPROCESSABLE_ENTITY,
+            None,
+            r#"{"message":"Validation Failed","errors":[{"message":"No commits between main and feat&#x2F;ui"}]}"#,
+        );
+        assert_eq!(validation, "No commits between main and feat/ui");
+
+        let rate_limit = format_api_error_message(
+            reqwest::StatusCode::FORBIDDEN,
+            Some("0"),
+            r#"{"message":"API rate limit exceeded for 1.2.3.4. (But here's the good news: Authenticated requests get a higher rate limit...)","documentation_url":"https://docs.github.com"}"#,
+        );
+        assert_eq!(rate_limit, "GitHub API rate limit exceeded");
+
+        let html_fallback = format_api_error_message(
+            reqwest::StatusCode::BAD_GATEWAY,
+            None,
+            "<html><body>502 Bad Gateway</body></html>",
+        );
+        assert_eq!(html_fallback, "GitHub API returned HTTP 502 Bad Gateway");
     }
 }

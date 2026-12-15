@@ -1,10 +1,8 @@
 import {
   AlertCircle,
   Download,
-  ExternalLink,
   GitBranch,
   GitBranchPlus,
-  GitPullRequest,
   Minus,
   Plus,
   RefreshCw,
@@ -17,6 +15,7 @@ import type {
   GitChangeStatus,
   GitError,
   GitHubPrListResult,
+  GitHubPrRepoInfo,
   GitStatus
 } from '../../../shared/ipc'
 import { openPath, run } from '../features/actions'
@@ -31,14 +30,16 @@ import {
   gitStage,
   gitStatus,
   gitUnstage,
-  githubCreatePullRequest,
+  githubCheckoutPullRequest,
   githubListPullRequests,
   githubOpenPullRequestUrl,
+  githubPrRepoInfo,
   noir
 } from '../services/platform'
 import { useSession } from '../stores/session'
 import { FileIcon } from './FileIcon'
 import { IconButton } from './IconButton'
+import { PullRequestsPanel } from './PullRequestsPanel'
 
 function statusBadge(status: GitChangeStatus): string {
   switch (status) {
@@ -87,13 +88,9 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
   const [newBranchName, setNewBranchName] = useState('')
   const [error, setError] = useState<string | null>(null)
 
+  const [prRepoInfo, setPrRepoInfo] = useState<GitHubPrRepoInfo | null>(null)
   const [prList, setPrList] = useState<GitHubPrListResult | null>(null)
   const [prLoading, setPrLoading] = useState(false)
-  const [creatingPr, setCreatingPr] = useState(false)
-  const [prTitle, setPrTitle] = useState('')
-  const [prBody, setPrBody] = useState('')
-  const [prBase, setPrBase] = useState('')
-  const [prDraft, setPrDraft] = useState(false)
 
   const formatError = useCallback(
     (err: GitError) => {
@@ -119,15 +116,21 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
     async (options?: { force?: boolean }) => {
       setPrLoading(true)
       try {
-        const result = await githubListPullRequests({
-          cacheKey: project?.path ?? '',
-          force: options?.force
-        })
-        if (!result.ok) {
-          setError(formatGitHubError(result.error))
-          return
+        const cacheKey = project?.path ?? ''
+        const [repoResult, listResult] = await Promise.all([
+          githubPrRepoInfo({ cacheKey, force: options?.force }),
+          githubListPullRequests({ cacheKey, force: options?.force })
+        ])
+        if (!repoResult.ok) {
+          setError(formatGitHubError(repoResult.error))
+        } else {
+          setPrRepoInfo(repoResult.value)
         }
-        setPrList(result.value)
+        if (!listResult.ok) {
+          setError(formatGitHubError(listResult.error))
+        } else {
+          setPrList(listResult.value)
+        }
       } finally {
         setPrLoading(false)
       }
@@ -149,6 +152,7 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
       }
     } else {
       setBranches([])
+      setPrRepoInfo(null)
       setPrList(null)
     }
   }, [formatError])
@@ -202,21 +206,16 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
     return names
   }, [branches, status?.branch])
 
+  const isDetachedHead = useMemo(
+    () => branches.length > 0 && !branches.some((branch) => branch.current),
+    [branches]
+  )
+
   useEffect(() => {
+    setPrRepoInfo(null)
     setPrList(null)
     setActiveTab('changes')
   }, [project?.path])
-
-  useEffect(() => {
-    if (branchOptions.length === 0) return
-    setPrBase((current) => {
-      if (current && branchOptions.includes(current)) return current
-      if (branchOptions.includes('main')) return 'main'
-      if (branchOptions.includes('master')) return 'master'
-      const fallback = branchOptions.find((name) => name !== status?.branch)
-      return fallback ?? branchOptions[0] ?? ''
-    })
-  }, [branchOptions, status?.branch])
 
   async function runAction(action: () => Promise<{ ok: true } | { ok: false; error: GitError }>) {
     setBusy(true)
@@ -227,6 +226,7 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
         setError(formatError(result.error))
       }
       await refresh()
+      return result.ok
     } finally {
       setBusy(false)
     }
@@ -241,7 +241,7 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
 
   async function handleRefresh() {
     await refresh()
-    if (activeTab === 'pullRequests') {
+    if (activeTab === 'pullRequests' && status?.state === 'ready') {
       await refreshPullRequests({ force: true })
     }
   }
@@ -251,17 +251,21 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
     await runAction(() => gitCheckout(branch, false))
   }
 
-  async function handleCreateBranch() {
-    const trimmed = newBranchName.trim()
-    if (!trimmed) return
-    await runAction(async () => {
+  async function handleCreateBranchByName(name: string): Promise<boolean> {
+    const trimmed = name.trim()
+    if (!trimmed) return false
+    return await runAction(async () => {
       const result = await gitCheckout(trimmed, true)
-      if (result.ok) {
-        setNewBranchName('')
-        setCreatingBranch(false)
-      }
       return result
     })
+  }
+
+  async function handleCreateBranch() {
+    const ok = await handleCreateBranchByName(newBranchName)
+    if (ok) {
+      setNewBranchName('')
+      setCreatingBranch(false)
+    }
   }
 
   async function handleCommit() {
@@ -275,27 +279,22 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
     })
   }
 
-  async function handleCreatePr() {
-    const trimmedTitle = prTitle.trim()
-    if (!trimmedTitle || !prBase) return
+  async function handlePrCreated() {
+    setError(null)
+    await refresh()
+    await refreshPullRequests({ force: true })
+  }
+
+  async function handleCheckoutPr(headRef: string) {
     setBusy(true)
     setError(null)
     try {
-      const result = await githubCreatePullRequest({
-        title: trimmedTitle,
-        body: prBody,
-        base: prBase,
-        draft: prDraft
-      })
+      const result = await githubCheckoutPullRequest(headRef)
       if (!result.ok) {
         setError(formatGitHubError(result.error))
         return
       }
-      setPrTitle('')
-      setPrBody('')
-      setPrDraft(false)
-      setCreatingPr(false)
-      await refreshPullRequests({ force: true })
+      await refresh()
     } finally {
       setBusy(false)
     }
@@ -420,159 +419,19 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
             </div>
 
             {activeTab === 'pullRequests' ? (
-              <div className="sc-pr-body" role="tabpanel">
-                {!prList && prLoading ? (
-                  <div className="sc-empty-changes">{t('git.pr.loading')}</div>
-                ) : prList?.state === 'notAuthenticated' ? (
-                  <div className="explorer-empty">
-                    <p>{t('git.pr.notAuthenticated')}</p>
-                  </div>
-                ) : prList?.state === 'notGitHubRemote' ? (
-                  <div className="explorer-empty">
-                    <p>{t('git.pr.notGitHubRemote')}</p>
-                  </div>
-                ) : prList?.state === 'ready' ? (
-                  <>
-                    <div className="sc-pr-toolbar">
-                      {prList.owner && prList.repo && (
-                        <span className="sc-pr-repo" title={`${prList.owner}/${prList.repo}`}>
-                          {prList.owner}/{prList.repo}
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        className="sc-button-secondary sc-pr-create-toggle"
-                        disabled={busy}
-                        aria-expanded={creatingPr}
-                        onClick={() => setCreatingPr((prev) => !prev)}
-                      >
-                        <GitPullRequest size={14} aria-hidden="true" />
-                        <span>{t('git.pr.create')}</span>
-                      </button>
-                    </div>
-
-                    {creatingPr && (
-                      <div className="sc-pr-form">
-                        <div className="sc-pr-branches">
-                          <span className="sc-pr-head" title={status.branch ?? ''}>
-                            {t('git.pr.headBranch')}: <strong>{status.branch ?? 'HEAD'}</strong>
-                          </span>
-                          <label className="sc-pr-base-label">
-                            <span>{t('git.pr.baseBranch')}</span>
-                            <select
-                              className="sc-branch-select sc-pr-base-select"
-                              aria-label={t('git.pr.baseBranch')}
-                              value={prBase}
-                              disabled={busy || branchOptions.length === 0}
-                              onChange={(event) => setPrBase(event.target.value)}
-                            >
-                              {branchOptions.map((name) => (
-                                <option key={name} value={name}>
-                                  {name}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                        </div>
-
-                        <input
-                          type="text"
-                          className="sc-input"
-                          value={prTitle}
-                          placeholder={t('git.pr.titlePlaceholder')}
-                          aria-label={t('git.pr.titlePlaceholder')}
-                          disabled={busy}
-                          autoFocus
-                          onChange={(event) => setPrTitle(event.target.value)}
-                        />
-
-                        <textarea
-                          className="sc-textarea"
-                          rows={3}
-                          value={prBody}
-                          placeholder={t('git.pr.bodyPlaceholder')}
-                          aria-label={t('git.pr.bodyPlaceholder')}
-                          disabled={busy}
-                          onChange={(event) => setPrBody(event.target.value)}
-                        />
-
-                        <label className="sc-pr-draft-check">
-                          <input
-                            type="checkbox"
-                            checked={prDraft}
-                            disabled={busy}
-                            onChange={(event) => setPrDraft(event.target.checked)}
-                          />
-                          <span>{t('git.pr.draft')}</span>
-                        </label>
-
-                        <div className="sc-new-branch-actions">
-                          <button
-                            type="button"
-                            className="sc-button-primary"
-                            disabled={busy || !prTitle.trim() || !prBase}
-                            onClick={() => void handleCreatePr()}
-                          >
-                            {t('git.pr.submit')}
-                          </button>
-                          <button
-                            type="button"
-                            className="sc-button-secondary"
-                            disabled={busy}
-                            onClick={() => {
-                              setCreatingPr(false)
-                              setPrTitle('')
-                              setPrBody('')
-                              setPrDraft(false)
-                            }}
-                          >
-                            {t('git.pr.cancel')}
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="sc-changes">
-                      {prList.pullRequests.length === 0 ? (
-                        <div className="sc-empty-changes">{t('git.pr.empty')}</div>
-                      ) : (
-                        prList.pullRequests.map((pr) => (
-                          <div key={pr.number} className="sc-pr-row">
-                            <button
-                              type="button"
-                              className="sc-pr-main"
-                              title={pr.title}
-                              onClick={() => void handleOpenPr(pr.url)}
-                            >
-                              <div className="sc-pr-title-line">
-                                <span className="sc-pr-number">#{pr.number}</span>
-                                <span className="sc-pr-title">{pr.title}</span>
-                                {pr.draft && (
-                                  <span className="sc-pr-draft-badge">
-                                    {t('git.pr.draft')}
-                                  </span>
-                                )}
-                              </div>
-                              <div className="sc-pr-meta">
-                                <span>
-                                  {pr.headBranch} → {pr.baseBranch}
-                                </span>
-                                <span>@{pr.author}</span>
-                              </div>
-                            </button>
-                            <IconButton
-                              label={t('git.pr.openInBrowser')}
-                              onClick={() => void handleOpenPr(pr.url)}
-                            >
-                              <ExternalLink />
-                            </IconButton>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </>
-                ) : null}
-              </div>
+              <PullRequestsPanel
+                currentBranch={status.branch}
+                isDetachedHead={isDetachedHead}
+                repoInfo={prRepoInfo}
+                prList={prList}
+                loading={prLoading}
+                busy={busy}
+                onCreateBranch={handleCreateBranchByName}
+                onPrCreated={handlePrCreated}
+                onCheckoutPr={handleCheckoutPr}
+                onOpenUrl={(url) => void handleOpenPr(url)}
+                onError={(err) => setError(err)}
+              />
             ) : (
               <>
             <div className="sc-branch-bar">

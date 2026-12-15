@@ -2009,7 +2009,7 @@ svg {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 0 10px 8px;
+  padding: 0 10px 6px;
 }
 
 .sc-pr-repo {
@@ -2022,47 +2022,112 @@ svg {
   color: var(--muted);
 }
 
-.sc-pr-create-toggle {
+.sc-pr-created {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 10px 8px;
+  padding: 7px 8px;
+  border: 1px solid var(--control);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.sc-pr-created-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.sc-pr-created-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 560;
+}
+
+.sc-pr-created-link {
+  width: 100%;
   gap: 5px;
-  flex-shrink: 0;
+  height: 24px;
+  font-size: 11px;
+}
+
+.sc-pr-create-section {
+  padding: 0 10px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.sc-pr-branch-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sc-pr-guide-text {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--secondary);
+  word-break: break-word;
 }
 
 .sc-pr-form {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 0 10px 10px;
-  border-bottom: 1px solid var(--border);
 }
 
-.sc-pr-branches {
+.sc-pr-flow {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 4px;
-  font-size: 11px;
-  color: var(--secondary);
+  min-width: 0;
 }
 
-.sc-pr-head {
+.sc-pr-branch-pill {
+  flex: 1 1 60px;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11.5px;
+}
+
+.sc-pr-branch-pill > span {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.sc-pr-base-label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.sc-pr-arrow {
+  flex-shrink: 0;
+  color: var(--muted);
 }
 
 .sc-pr-base-select {
-  flex: 1;
+  flex: 1 1 70px;
   min-width: 0;
   border: 1px solid var(--control);
   border-radius: 3px;
   background: var(--surface);
-  height: 28px;
+  height: 26px;
   padding: 0 6px;
+  font-size: 11.5px;
 }
 
 .sc-pr-draft-check {
@@ -2075,30 +2140,34 @@ svg {
   user-select: none;
 }
 
+.sc-pr-submit-btn {
+  gap: 6px;
+}
+
+.sc-pr-list-section {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-top: 4px;
+}
+
+.sc-pr-list {
+  padding: 2px 0 8px;
+}
+
 .sc-pr-row {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 4px;
-  padding: 6px 8px 6px 12px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
   color: var(--secondary);
 }
 
 .sc-pr-row:hover {
   background: var(--hover);
   color: var(--text);
-}
-
-.sc-pr-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  text-align: left;
-  background: transparent;
-  border: 0;
-  padding: 0;
-  color: inherit;
 }
 
 .sc-pr-title-line {
@@ -2135,10 +2204,47 @@ svg {
 
 .sc-pr-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
+  min-width: 0;
   font-size: 11px;
   color: var(--muted);
+}
+
+.sc-pr-refs {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sc-pr-author {
+  flex-shrink: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sc-pr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.sc-pr-action-btn {
+  flex: 1 1 70px;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.sc-pr-action-btn > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

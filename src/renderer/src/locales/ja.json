@@ -264,7 +264,9 @@
       "changesTab": "変更",
       "tab": "プルリクエスト",
       "create": "PR を作成",
-      "submit": "作成",
+      "creating": "Push・作成中…",
+      "created": "PR #{{number}} を作成しました",
+      "submit": "PR を作成",
       "cancel": "キャンセル",
       "titlePlaceholder": "プルリクエストのタイトル",
       "bodyPlaceholder": "説明（任意）",
@@ -272,10 +274,18 @@
       "headBranch": "元ブランチ",
       "draft": "下書き",
       "empty": "オープンなプルリクエストはありません",
-      "loading": "プルリクエストを読み込み中...",
+      "loading": "プルリクエストを読み込み中…",
       "notAuthenticated": "プルリクエストを表示・作成するには、左のバーから GitHub にログインしてください。",
       "notGitHubRemote": "origin リモートが GitHub リポジトリではありません。",
-      "openInBrowser": "GitHub で開く"
+      "openInBrowser": "GitHub で開く",
+      "checkout": "チェックアウト",
+      "checkingOut": "切替中…",
+      "checkedOut": "現在",
+      "openList": "オープンな PR",
+      "onBaseBranch": "現在 {{branch}} 上です。PR を作成するには作業ブランチを作成してください。",
+      "detachedHeadPrompt": "現在ブランチが選択されていません。PR を作成するには作業ブランチを作成してください。",
+      "newBranchPlaceholder": "新しい作業ブランチ名",
+      "createAndSwitchBranch": "ブランチを作成して切り替え"
     }
   },
   "quickOpen": {
