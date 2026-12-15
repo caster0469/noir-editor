@@ -264,7 +264,9 @@
       "changesTab": "Changes",
       "tab": "Pull Requests",
       "create": "Create PR",
-      "submit": "Create",
+      "creating": "Pushing & creating…",
+      "created": "Created PR #{{number}}",
+      "submit": "Create PR",
       "cancel": "Cancel",
       "titlePlaceholder": "Pull request title",
       "bodyPlaceholder": "Description (optional)",
@@ -272,10 +274,18 @@
       "headBranch": "From",
       "draft": "Draft",
       "empty": "No open pull requests",
-      "loading": "Loading pull requests...",
+      "loading": "Loading pull requests…",
       "notAuthenticated": "Sign in to GitHub from the activity bar to view and create pull requests.",
       "notGitHubRemote": "The origin remote is not a GitHub repository.",
-      "openInBrowser": "Open on GitHub"
+      "openInBrowser": "Open on GitHub",
+      "checkout": "Checkout",
+      "checkingOut": "Switching…",
+      "checkedOut": "Current",
+      "openList": "Open Pull Requests",
+      "onBaseBranch": "You are currently on {{branch}}. Create a working branch to open a pull request.",
+      "detachedHeadPrompt": "HEAD is detached. Create a working branch to open a pull request.",
+      "newBranchPlaceholder": "New working branch name",
+      "createAndSwitchBranch": "Create & Switch Branch"
     }
   },
   "quickOpen": {

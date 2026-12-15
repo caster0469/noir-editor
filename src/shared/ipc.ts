@@ -354,14 +354,23 @@ export type GitHubPrRepoState =
   | 'notARepository'
   | 'notGitHubRemote'
 
+export type GitHubPrRepoInfo = {
+  state: GitHubPrRepoState
+  owner: string | null
+  repo: string | null
+  defaultBranch: string | null
+  branches: string[]
+}
+
 export type GitHubPullRequest = {
   number: number
   title: string
-  headBranch: string
-  baseBranch: string
+  headRef: string
+  baseRef: string
   author: string
-  url: string
   draft: boolean
+  htmlUrl: string
+  updatedAt: string
 }
 
 export type GitHubPrListResult = {
@@ -372,6 +381,7 @@ export type GitHubPrListResult = {
 }
 
 export type GitHubPrRequest =
+  | { operation: 'repoInfo' }
   | { operation: 'list' }
   | {
       operation: 'create'
@@ -380,9 +390,11 @@ export type GitHubPrRequest =
       base: string
       draft: boolean
     }
+  | { operation: 'checkout'; headRef: string }
   | { operation: 'openUrl'; url: string }
 
 export type GitHubPrResponse =
+  | { type: 'repoInfo'; value: GitHubPrRepoInfo }
   | { type: 'list'; value: GitHubPrListResult }
   | { type: 'created'; value: GitHubPullRequest }
   | { type: 'ack' }

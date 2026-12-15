@@ -14,6 +14,7 @@ import type {
   GitHubDeviceFlowStart,
   GitHubDevicePollResult,
   GitHubPrListResult,
+  GitHubPrRepoInfo,
   GitHubPrRequest,
   GitHubPrResponse,
   GitHubPullRequest,
@@ -282,7 +283,16 @@ async function callGitHubPr<TValue>(
   }
 }
 
-const PR_LIST_CACHE_TTL_MS = 60_000
+const PR_CACHE_TTL_MS = 60_000
+
+const prRepoInfoCache = new Map<
+  string,
+  { value: GitHubPrRepoInfo; expiresAt: number }
+>()
+const inFlightPrRepoInfo = new Map<
+  string,
+  Promise<GitHubResult<GitHubPrRepoInfo>>
+>()
 
 const prListCache = new Map<
   string,
@@ -292,6 +302,45 @@ const inFlightPrList = new Map<
   string,
   Promise<GitHubResult<GitHubPrListResult>>
 >()
+
+export function githubPrRepoInfo(options?: {
+  cacheKey?: string
+  force?: boolean
+}): Promise<GitHubResult<GitHubPrRepoInfo>> {
+  const key = options?.cacheKey ?? 'default'
+
+  if (!options?.force) {
+    const cached = prRepoInfoCache.get(key)
+    if (cached && Date.now() < cached.expiresAt) {
+      return Promise.resolve({ ok: true, value: cached.value })
+    }
+  }
+
+  const inFlight = inFlightPrRepoInfo.get(key)
+  if (inFlight) {
+    return inFlight
+  }
+
+  const request = callGitHubPr<GitHubPrRepoInfo>(
+    { operation: 'repoInfo' },
+    'repoInfo'
+  )
+    .then((result) => {
+      if (result.ok && result.value.state === 'ready') {
+        prRepoInfoCache.set(key, {
+          value: result.value,
+          expiresAt: Date.now() + PR_CACHE_TTL_MS
+        })
+      }
+      return result
+    })
+    .finally(() => {
+      inFlightPrRepoInfo.delete(key)
+    })
+
+  inFlightPrRepoInfo.set(key, request)
+  return request
+}
 
 export function githubListPullRequests(options?: {
   cacheKey?: string
@@ -319,7 +368,7 @@ export function githubListPullRequests(options?: {
       if (result.ok && result.value.state === 'ready') {
         prListCache.set(key, {
           value: result.value,
-          expiresAt: Date.now() + PR_LIST_CACHE_TTL_MS
+          expiresAt: Date.now() + PR_CACHE_TTL_MS
         })
       }
       return result
@@ -344,8 +393,22 @@ export async function githubCreatePullRequest(input: {
   )
   if (result.ok) {
     prListCache.clear()
+    prRepoInfoCache.clear()
   }
   return result
+}
+
+export async function githubCheckoutPullRequest(
+  headRef: string
+): Promise<GitHubResult<void>> {
+  try {
+    await invoke<GitHubPrResponse>('github_pr', {
+      request: { operation: 'checkout', headRef }
+    })
+    return { ok: true, value: undefined }
+  } catch (error) {
+    return { ok: false, error: parseGitHubError(error) }
+  }
 }
 
 export async function githubOpenPullRequestUrl(

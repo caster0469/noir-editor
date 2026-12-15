@@ -480,6 +480,64 @@ pub(crate) fn current_branch_name(workspace_root: Option<&Path>) -> Result<Optio
     }
 }
 
+fn validate_branch_ref(branch: &str) -> Result<String, GitError> {
+    let trimmed = validate_ref_or_path(branch, "branch name")?;
+    if trimmed.contains("..") || trimmed.chars().any(|ch| ch.is_whitespace()) {
+        return Err(GitError::InvalidInput {
+            message: "Invalid branch name".to_string(),
+        });
+    }
+    Ok(trimmed)
+}
+
+pub(crate) fn push_branch(workspace_root: Option<&Path>, branch: &str) -> Result<(), GitError> {
+    let toplevel = repo_toplevel(workspace_root)?;
+    let branch = validate_branch_ref(branch)?;
+    let token = crate::github::load_token().ok().flatten();
+    let refspec = format!("refs/heads/{branch}");
+    run_git_checked(&toplevel, &["push", "-u", "origin", &refspec], token.as_deref())?;
+    Ok(())
+}
+
+pub(crate) fn checkout_remote_branch(
+    workspace_root: Option<&Path>,
+    head_ref: &str,
+) -> Result<(), GitError> {
+    let toplevel = repo_toplevel(workspace_root)?;
+    let branch = validate_branch_ref(head_ref)?;
+    let token = crate::github::load_token().ok().flatten();
+    let remote_tracking = format!("refs/remotes/origin/{branch}");
+    let refspec = format!("+refs/heads/{branch}:{remote_tracking}");
+    run_git_checked(
+        &toplevel,
+        &["fetch", "origin", &refspec],
+        token.as_deref(),
+    )?;
+
+    let local_ref = format!("refs/heads/{branch}");
+    let local_exists = run_git(&toplevel, &["show-ref", "--verify", "--quiet", &local_ref], None)
+        .map(|output| output.status.success())
+        .unwrap_or(false);
+
+    if local_exists {
+        run_git_checked(&toplevel, &["checkout", &branch], None)?;
+        if let Ok(status_out) = run_git(&toplevel, &["status", "--porcelain"], None)
+            && status_out.status.success()
+            && status_out.stdout.is_empty()
+        {
+            let _ = run_git(&toplevel, &["merge", "--ff-only", &remote_tracking], None);
+        }
+    } else {
+        run_git_checked(
+            &toplevel,
+            &["checkout", "-b", &branch, "--track", &remote_tracking],
+            None,
+        )?;
+    }
+
+    Ok(())
+}
+
 fn validate_repo_dir_name(name: &str) -> Result<String, GitError> {
     let trimmed = name.trim();
     if trimmed.is_empty()
