@@ -211,6 +211,7 @@
       "keychain": "Could not access the OS keychain: {{message}}",
       "network": "Network error while contacting GitHub: {{message}}",
       "api": "GitHub error: {{message}}",
+      "rateLimit": "GitHub rate limit reached. Please wait a few minutes and try again.",
       "clipboard": "Could not copy to clipboard."
     },
     "clone": {

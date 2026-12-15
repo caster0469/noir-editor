@@ -6,5 +6,6 @@ export const locale = i18next.createInstance()
 export const localized = locale.init({
   lng: 'en',
   fallbackLng: 'en',
+  interpolation: { escapeValue: false },
   resources: { en: { translation: en }, ja: { translation: ja } }
 })
