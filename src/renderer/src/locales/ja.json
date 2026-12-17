@@ -385,6 +385,12 @@
     "linuxDebNote": "この環境（.deb パッケージ等）はアプリ内自動更新に対応していないため、GitHub Releases から最新版をダウンロードしてください。",
     "badge": "v{{version}} が利用可能",
     "badgeTitle": "新しいバージョン v{{version}} が利用可能です（クリックして設定を開く）",
+    "prompt": {
+      "title": "アップデートが利用可能です",
+      "updateNow": "今すぐ更新",
+      "openDownloadPage": "ダウンロードページを開く",
+      "later": "あとで"
+    },
     "errors": {
       "notPublished": "公開済みのアップデート情報（latest.json）が見つかりませんでした。",
       "network": "ネットワークエラーが発生しました。接続を確認して再試行してください。",

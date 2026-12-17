@@ -12,6 +12,7 @@ export const RELEASES_LATEST_URL =
 
 let pendingUpdate: Update | null = null
 let startupCheckStarted = false
+let startupPromptShown = false
 let inFlightCheck: Promise<void> | null = null
 let manualCheckRequested = false
 
@@ -93,6 +94,8 @@ export async function checkForUpdates(options?: {
     }))
   }
 
+  const isStartupCheck = silent && !manualCheckRequested
+
   inFlightCheck = (async () => {
     let autoUpdateSupported = session().updater.autoUpdateSupported
     try {
@@ -100,12 +103,17 @@ export async function checkForUpdates(options?: {
       const update = await check()
       if (update) {
         pendingUpdate = update
+        const shouldPrompt = isStartupCheck && !startupPromptShown
+        if (shouldPrompt) {
+          startupPromptShown = true
+        }
         setSession({
           updater: {
             status: 'available',
             availableVersion: update.version,
             autoUpdateSupported
-          }
+          },
+          ...(shouldPrompt ? { showUpdatePrompt: true } : {})
         })
       } else {
         pendingUpdate = null

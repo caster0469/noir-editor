@@ -911,6 +911,44 @@ svg {
   background: var(--text);
   transition: width 120ms linear;
 }
+.update-dialog {
+  width: min(380px, 92vw);
+}
+.update-dialog-message {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text);
+}
+.update-dialog-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--secondary);
+}
+.update-dialog-error {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+}
+.update-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+.update-dialog-actions .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.update-dialog-actions .button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 
 .editor-area {
   min-width: 0;

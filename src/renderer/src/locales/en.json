@@ -385,6 +385,12 @@
     "linuxDebNote": "In-app auto-update is not available in this environment (such as .deb packages). Download the latest release from GitHub Releases.",
     "badge": "v{{version}} available",
     "badgeTitle": "Version v{{version}} is available (click to open Settings)",
+    "prompt": {
+      "title": "Update Available",
+      "updateNow": "Update Now",
+      "openDownloadPage": "Open Download Page",
+      "later": "Later"
+    },
     "errors": {
       "notPublished": "No published update manifest (latest.json) was found yet.",
       "network": "Network error. Check your internet connection and try again.",
