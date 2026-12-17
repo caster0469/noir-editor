@@ -51,6 +51,7 @@ interface Session {
   showSettings: boolean
   settingsSection?: 'updates'
   showQuickOpen: boolean
+  showUpdatePrompt: boolean
   updater: UpdaterState
   formatDiff?: {
     tabId: number
@@ -86,6 +87,7 @@ export const useSession = create<Session>(() => ({
   lspStatus: {},
   showSettings: false,
   showQuickOpen: false,
+  showUpdatePrompt: false,
   updater: { status: 'idle', autoUpdateSupported: false }
 }))
 

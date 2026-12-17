@@ -21,6 +21,7 @@ import { QuickOpenModal } from '../components/QuickOpenModal'
 import { Settings } from '../components/Settings'
 import { SourceControl } from '../components/SourceControl'
 import { StatusBar } from '../components/StatusBar'
+import { UpdatePromptModal } from '../components/UpdatePromptModal'
 import { Welcome } from '../components/Welcome'
 import { WorkspaceSearch } from '../components/WorkspaceSearch'
 import { execute, run } from '../features/actions'
@@ -69,6 +70,7 @@ export function App() {
     }))
   const showSettings = useSession((state) => state.showSettings)
   const showQuickOpen = useSession((state) => state.showQuickOpen)
+  const showUpdatePrompt = useSession((state) => state.showUpdatePrompt)
   const error = useSession((state) => state.error)
   const [showGitHub, setShowGitHub] = useState(false)
   const [showCloneRepo, setShowCloneRepo] = useState(false)
@@ -348,6 +350,10 @@ export function App() {
         open={showQuickOpen}
         project={project}
         onClose={() => setSession({ showQuickOpen: false })}
+      />
+      <UpdatePromptModal
+        open={showUpdatePrompt}
+        onClose={() => setSession({ showUpdatePrompt: false })}
       />
     </div>
   )
