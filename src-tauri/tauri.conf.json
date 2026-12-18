@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Noir",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "identifier": "io.github.caster0469.noir",
   "build": {
     "beforeDevCommand": "pnpm dev:frontend",
@@ -26,7 +26,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDg4QTVGNzQ3NkE4MUUyMkQKUldRdDRvRnFSL2VsaURvVFdMcVdKdTRPdVQ4SEJpSi8yZ0MwZzd0UlFVcVQ1Tlh1c1hDUGs3OFcK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEZGMzdENkM1MTdBM0NGRUYKUldUdno2TVh4ZFkzLzBsWmpGZzJhTGVyTW8wckRNTWQzbXdVRlFCdkUxbEVFc3g2QXJGVWFUL0wK",
       "endpoints": [
         "https://github.com/caster0469/noir-editor/releases/latest/download/latest.json"
       ]
