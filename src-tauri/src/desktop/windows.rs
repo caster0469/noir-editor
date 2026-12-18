@@ -343,6 +343,9 @@ pub fn destroyed(window: &Window) {
         .and_then(|mut windows| windows.remove(window.label()));
     if let Some(session) = session {
         session.closed.store(true, Ordering::Release);
+        if let Ok(mut watcher) = session.watcher.lock() {
+            *watcher = None;
+        }
         session.terminals.shutdown();
         session.runner.shutdown();
         session.lsp.shutdown();
@@ -368,6 +371,9 @@ pub fn shutdown(app: &AppHandle) {
     };
     for session in sessions.into_values() {
         session.closed.store(true, Ordering::Release);
+        if let Ok(mut watcher) = session.watcher.lock() {
+            *watcher = None;
+        }
         session.terminals.shutdown();
         session.runner.shutdown();
         session.lsp.shutdown();
