@@ -70,6 +70,23 @@ function parentDir(path: string): string {
   return index >= 0 ? path.slice(0, index) : ''
 }
 
+function formatGitError(err: GitError): string {
+  switch (err.code) {
+    case 'noWorkspace':
+      return locale.t('git.errors.noWorkspace')
+    case 'gitNotInstalled':
+      return locale.t('git.errors.gitNotInstalled')
+    case 'notARepository':
+      return locale.t('git.errors.notARepository')
+    case 'invalidInput':
+      return locale.t('git.errors.invalidInput', { message: err.message })
+    case 'commandFailed':
+      return locale.t('git.errors.commandFailed', { message: err.message })
+    case 'io':
+      return locale.t('git.errors.io', { message: err.message })
+  }
+}
+
 export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
   const t = locale.t.bind(locale)
   const project = useSession((state) => state.project)
@@ -94,8 +111,9 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
 
   const mountedRef = useRef(true)
   const busyRef = useRef(false)
-  const refreshPromiseRef = useRef<Promise<void> | null>(null)
-  const refreshQueuedRef = useRef(false)
+  const refreshPromiseRef = useRef<Promise<GitStatus | null> | null>(null)
+  const refreshRequestIdRef = useRef(0)
+  const lastCompletedRequestIdRef = useRef(0)
 
   useEffect(() => {
     mountedRef.current = true
@@ -103,26 +121,6 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
       mountedRef.current = false
     }
   }, [])
-
-  const formatError = useCallback(
-    (err: GitError) => {
-      switch (err.code) {
-        case 'noWorkspace':
-          return t('git.errors.noWorkspace')
-        case 'gitNotInstalled':
-          return t('git.errors.gitNotInstalled')
-        case 'notARepository':
-          return t('git.errors.notARepository')
-        case 'invalidInput':
-          return t('git.errors.invalidInput', { message: err.message })
-        case 'commandFailed':
-          return t('git.errors.commandFailed', { message: err.message })
-        case 'io':
-          return t('git.errors.io', { message: err.message })
-      }
-    },
-    [t]
-  )
 
   const refreshPullRequests = useCallback(
     async (options?: { force?: boolean }) => {
@@ -133,6 +131,7 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
           githubPrRepoInfo({ cacheKey, force: options?.force }),
           githubListPullRequests({ cacheKey, force: options?.force })
         ])
+        if (!mountedRef.current) return
         if (!repoResult.ok) {
           setError(formatGitHubError(repoResult.error))
         } else {
@@ -143,52 +142,86 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
         } else {
           setPrList(listResult.value)
         }
+      } catch (err) {
+        if (mountedRef.current) {
+          setError(err instanceof Error ? err.message : String(err))
+        }
       } finally {
-        setPrLoading(false)
+        if (mountedRef.current) {
+          setPrLoading(false)
+        }
       }
     },
     [project?.path]
   )
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (): Promise<GitStatus | null> => {
+    refreshRequestIdRef.current += 1
     if (refreshPromiseRef.current) {
-      refreshQueuedRef.current = true
       return refreshPromiseRef.current
     }
 
-    const task = (async () => {
-      do {
-        refreshQueuedRef.current = false
-        const statusResult = await gitStatus()
-        if (!mountedRef.current) return
-        if (!statusResult.ok) {
-          setError(formatError(statusResult.error))
-          return
-        }
-        setStatus(statusResult.value)
-        if (statusResult.value.state === 'ready') {
-          const branchesResult = await gitBranches()
-          if (!mountedRef.current) return
-          if (branchesResult.ok) {
-            setBranches(branchesResult.value)
+    const task = (async (): Promise<GitStatus | null> => {
+      let latestStatus: GitStatus | null = null
+      while (
+        mountedRef.current &&
+        lastCompletedRequestIdRef.current < refreshRequestIdRef.current
+      ) {
+        const requestId = refreshRequestIdRef.current
+        try {
+          const statusResult = await gitStatus()
+          if (!mountedRef.current) return null
+          if (requestId !== refreshRequestIdRef.current) {
+            continue
           }
-        } else {
-          setBranches([])
-          setPrRepoInfo(null)
-          setPrList(null)
+          if (!statusResult.ok) {
+            lastCompletedRequestIdRef.current = requestId
+            setError(formatGitError(statusResult.error))
+            latestStatus = null
+            continue
+          }
+          if (statusResult.value.state === 'ready') {
+            const branchesResult = await gitBranches()
+            if (!mountedRef.current) return null
+            if (requestId !== refreshRequestIdRef.current) {
+              continue
+            }
+            lastCompletedRequestIdRef.current = requestId
+            setStatus(statusResult.value)
+            if (branchesResult.ok) {
+              setBranches(branchesResult.value)
+            }
+            latestStatus = statusResult.value
+          } else {
+            lastCompletedRequestIdRef.current = requestId
+            setStatus(statusResult.value)
+            setBranches([])
+            setPrRepoInfo(null)
+            setPrList(null)
+            latestStatus = statusResult.value
+          }
+        } catch (err) {
+          if (!mountedRef.current) return null
+          if (requestId !== refreshRequestIdRef.current) {
+            continue
+          }
+          lastCompletedRequestIdRef.current = requestId
+          setError(err instanceof Error ? err.message : String(err))
+          latestStatus = null
         }
-      } while (refreshQueuedRef.current && mountedRef.current)
+      }
+      return latestStatus
     })()
 
     refreshPromiseRef.current = task
     try {
-      await task
+      return await task
     } finally {
       if (refreshPromiseRef.current === task) {
         refreshPromiseRef.current = null
       }
     }
-  }, [formatError])
+  }, [])
 
   useEffect(() => {
     void refresh()
@@ -251,21 +284,39 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
     setActiveTab('changes')
   }, [project?.path])
 
-  async function runAction(action: () => Promise<{ ok: true } | { ok: false; error: GitError }>) {
+  async function runAction(
+    action: () => Promise<{ ok: true } | { ok: false; error: GitError }>
+  ) {
+    if (busyRef.current) return false
     busyRef.current = true
     setBusy(true)
     setError(null)
+    let ok = false
     try {
       const result = await action()
-      if (!result.ok) {
-        setError(formatError(result.error))
+      ok = result.ok
+      if (!result.ok && mountedRef.current) {
+        setError(formatGitError(result.error))
       }
-      await refresh()
-      return result.ok
+    } catch (err) {
+      if (mountedRef.current) {
+        setError(err instanceof Error ? err.message : String(err))
+      }
     } finally {
-      busyRef.current = false
-      setBusy(false)
+      try {
+        await refresh()
+      } catch (err) {
+        if (mountedRef.current) {
+          setError(err instanceof Error ? err.message : String(err))
+        }
+      } finally {
+        busyRef.current = false
+        if (mountedRef.current) {
+          setBusy(false)
+        }
+      }
     }
+    return ok
   }
 
   function handleSelectTab(tab: 'changes' | 'pullRequests') {
@@ -276,8 +327,8 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
   }
 
   async function handleRefresh() {
-    await refresh()
-    if (activeTab === 'pullRequests' && status?.state === 'ready') {
+    const nextStatus = await refresh()
+    if (activeTab === 'pullRequests' && nextStatus?.state === 'ready') {
       await refreshPullRequests({ force: true })
     }
   }
@@ -298,7 +349,7 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
 
   async function handleCreateBranch() {
     const ok = await handleCreateBranchByName(newBranchName)
-    if (ok) {
+    if (ok && mountedRef.current) {
       setNewBranchName('')
       setCreatingBranch(false)
     }
@@ -308,7 +359,7 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
     if (!message.trim() || stagedChanges.length === 0) return
     await runAction(async () => {
       const result = await gitCommit(message)
-      if (result.ok) {
+      if (result.ok && mountedRef.current) {
         setMessage('')
       }
       return result
@@ -322,25 +373,38 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
   }
 
   async function handleCheckoutPr(headRef: string) {
+    if (busyRef.current) return
     busyRef.current = true
     setBusy(true)
     setError(null)
     try {
       const result = await githubCheckoutPullRequest(headRef)
-      if (!result.ok) {
+      if (!result.ok && mountedRef.current) {
         setError(formatGitHubError(result.error))
-        return
       }
-      await refresh()
+    } catch (err) {
+      if (mountedRef.current) {
+        setError(err instanceof Error ? err.message : String(err))
+      }
     } finally {
-      busyRef.current = false
-      setBusy(false)
+      try {
+        await refresh()
+      } catch (err) {
+        if (mountedRef.current) {
+          setError(err instanceof Error ? err.message : String(err))
+        }
+      } finally {
+        busyRef.current = false
+        if (mountedRef.current) {
+          setBusy(false)
+        }
+      }
     }
   }
 
   async function handleOpenPr(url: string) {
     const result = await githubOpenPullRequestUrl(url)
-    if (!result.ok) {
+    if (!result.ok && mountedRef.current) {
       setError(formatGitHubError(result.error))
     }
   }
