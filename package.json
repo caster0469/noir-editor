@@ -1,7 +1,7 @@
 {
   "name": "noir-editor",
   "productName": "Noir",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "private": true,
   "description": "A minimal, local-first code editor for web and desktop application development.",
   "author": "Noir contributors",
