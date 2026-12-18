@@ -8,7 +8,7 @@ import {
   RefreshCw,
   X
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   GitBranch as GitBranchInfo,
   GitChange,
@@ -92,6 +92,18 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
   const [prList, setPrList] = useState<GitHubPrListResult | null>(null)
   const [prLoading, setPrLoading] = useState(false)
 
+  const mountedRef = useRef(true)
+  const busyRef = useRef(false)
+  const refreshPromiseRef = useRef<Promise<void> | null>(null)
+  const refreshQueuedRef = useRef(false)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
   const formatError = useCallback(
     (err: GitError) => {
       switch (err.code) {
@@ -139,21 +151,42 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
   )
 
   const refresh = useCallback(async () => {
-    const statusResult = await gitStatus()
-    if (!statusResult.ok) {
-      setError(formatError(statusResult.error))
-      return
+    if (refreshPromiseRef.current) {
+      refreshQueuedRef.current = true
+      return refreshPromiseRef.current
     }
-    setStatus(statusResult.value)
-    if (statusResult.value.state === 'ready') {
-      const branchesResult = await gitBranches()
-      if (branchesResult.ok) {
-        setBranches(branchesResult.value)
+
+    const task = (async () => {
+      do {
+        refreshQueuedRef.current = false
+        const statusResult = await gitStatus()
+        if (!mountedRef.current) return
+        if (!statusResult.ok) {
+          setError(formatError(statusResult.error))
+          return
+        }
+        setStatus(statusResult.value)
+        if (statusResult.value.state === 'ready') {
+          const branchesResult = await gitBranches()
+          if (!mountedRef.current) return
+          if (branchesResult.ok) {
+            setBranches(branchesResult.value)
+          }
+        } else {
+          setBranches([])
+          setPrRepoInfo(null)
+          setPrList(null)
+        }
+      } while (refreshQueuedRef.current && mountedRef.current)
+    })()
+
+    refreshPromiseRef.current = task
+    try {
+      await task
+    } finally {
+      if (refreshPromiseRef.current === task) {
+        refreshPromiseRef.current = null
       }
-    } else {
-      setBranches([])
-      setPrRepoInfo(null)
-      setPrList(null)
     }
   }, [formatError])
 
@@ -168,11 +201,12 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
 
     void noir
       .on('filesChanged', () => {
-        if (!active) return
+        if (!active || busyRef.current) return
         if (timer) clearTimeout(timer)
         timer = setTimeout(() => {
+          if (!active || busyRef.current) return
           void refresh()
-        }, 250)
+        }, 400)
       })
       .then((unlisten) => {
         if (active) dispose = unlisten
@@ -218,6 +252,7 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
   }, [project?.path])
 
   async function runAction(action: () => Promise<{ ok: true } | { ok: false; error: GitError }>) {
+    busyRef.current = true
     setBusy(true)
     setError(null)
     try {
@@ -228,6 +263,7 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
       await refresh()
       return result.ok
     } finally {
+      busyRef.current = false
       setBusy(false)
     }
   }
@@ -286,6 +322,7 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
   }
 
   async function handleCheckoutPr(headRef: string) {
+    busyRef.current = true
     setBusy(true)
     setError(null)
     try {
@@ -296,6 +333,7 @@ export function SourceControl({ onCloneRepo }: { onCloneRepo: () => void }) {
       }
       await refresh()
     } finally {
+      busyRef.current = false
       setBusy(false)
     }
   }

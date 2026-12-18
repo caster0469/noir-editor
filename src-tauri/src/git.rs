@@ -1,6 +1,62 @@
 use serde::{Deserialize, Serialize};
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+use std::sync::{Condvar, LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
+const DEFAULT_GIT_TIMEOUT: Duration = Duration::from_secs(30);
+const NETWORK_GIT_TIMEOUT: Duration = Duration::from_secs(60);
+const CLONE_GIT_TIMEOUT: Duration = Duration::from_secs(120);
+const MAX_CONCURRENT_GIT: usize = 3;
+
+struct GitSemaphore {
+    active: Mutex<usize>,
+    notify: Condvar,
+    max: usize,
+}
+
+impl GitSemaphore {
+    const fn new(max: usize) -> Self {
+        Self {
+            active: Mutex::new(0),
+            notify: Condvar::new(),
+            max,
+        }
+    }
+
+    fn acquire(&self) -> GitPermit<'_> {
+        let mut active = self
+            .active
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        while *active >= self.max {
+            active = self
+                .notify
+                .wait(active)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+        }
+        *active += 1;
+        GitPermit(self)
+    }
+}
+
+struct GitPermit<'a>(&'a GitSemaphore);
+
+impl Drop for GitPermit<'_> {
+    fn drop(&mut self) {
+        let mut active = self
+            .0
+            .active
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *active = active.saturating_sub(1);
+        self.0.notify.notify_one();
+    }
+}
+
+static GIT_SEMAPHORE: LazyLock<GitSemaphore> =
+    LazyLock::new(|| GitSemaphore::new(MAX_CONCURRENT_GIT));
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -68,13 +124,62 @@ pub enum Response {
 }
 
 fn configure_command(command: &mut Command) {
-    command.env("GIT_TERMINAL_PROMPT", "0");
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GCM_INTERACTIVE", "never");
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
+}
+
+fn base64_encode(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((triple >> 6) & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(triple & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+fn basic_auth_token(secret: &str) -> String {
+    base64_encode(format!("x-access-token:{secret}").as_bytes())
+}
+
+fn apply_github_extraheader(command: &mut Command, secret: &str) {
+    let count = std::env::var("GIT_CONFIG_COUNT")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(0);
+    command.env("GIT_CONFIG_COUNT", (count + 1).to_string());
+    command.env(
+        format!("GIT_CONFIG_KEY_{count}"),
+        "http.https://github.com/.extraheader",
+    );
+    command.env(
+        format!("GIT_CONFIG_VALUE_{count}"),
+        format!("Authorization: Basic {}", basic_auth_token(secret)),
+    );
 }
 
 struct AskPassGuard {
@@ -118,11 +223,14 @@ impl AskPassGuard {
             let path = dir.path().join("askpass.cmd");
             let script = concat!(
                 "@echo off\r\n",
-                "echo %~1 | findstr /I \"Username\" >nul\r\n",
-                "if %ERRORLEVEL%==0 (\r\n",
+                "setlocal EnableDelayedExpansion\r\n",
+                "set \"PROMPT=%~1\"\r\n",
+                "if not \"!PROMPT:Username=!\"==\"!PROMPT!\" (\r\n",
+                "  echo x-access-token\r\n",
+                ") else if not \"!PROMPT:username=!\"==\"!PROMPT!\" (\r\n",
                 "  echo x-access-token\r\n",
                 ") else (\r\n",
-                "  echo %NOIR_GIT_TOKEN%\r\n",
+                "  echo !NOIR_GIT_TOKEN!\r\n",
                 ")\r\n"
             );
             std::fs::write(&path, script).map_err(|error| GitError::Io {
@@ -141,26 +249,126 @@ impl AskPassGuard {
 fn sanitize_output(text: &str, token: Option<&str>) -> String {
     let trimmed = text.trim();
     match token {
-        Some(secret) if !secret.is_empty() => trimmed.replace(secret, "***"),
+        Some(secret) if !secret.is_empty() => {
+            let encoded = basic_auth_token(secret);
+            trimmed.replace(secret, "***").replace(&encoded, "***")
+        }
         _ => trimmed.to_string(),
     }
 }
 
-fn run_git(cwd: &Path, args: &[&str], token: Option<&str>) -> Result<Output, GitError> {
+fn wait_with_timeout(
+    mut child: std::process::Child,
+    timeout: Duration,
+    label: &str,
+) -> Result<Output, GitError> {
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+
+    let stdout_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut pipe) = stdout_pipe {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let stderr_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut pipe) = stderr_pipe {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        buf
+    });
+
+    let deadline = Instant::now() + timeout;
+    let mut poll_ms = 5u64;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                let now = Instant::now();
+                if now >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    drop(stdout_handle);
+                    drop(stderr_handle);
+                    return Err(GitError::CommandFailed {
+                        message: format!("git {label} timed out after {}s", timeout.as_secs()),
+                    });
+                }
+                let sleep_for = deadline
+                    .saturating_duration_since(now)
+                    .min(Duration::from_millis(poll_ms));
+                std::thread::sleep(sleep_for);
+                poll_ms = (poll_ms * 2).min(25);
+            }
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(GitError::Io {
+                    message: error.to_string(),
+                });
+            }
+        }
+    };
+
+    let stdout = stdout_handle.join().unwrap_or_default();
+    let stderr = stderr_handle.join().unwrap_or_default();
+
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
+fn command_label(args: &[&str]) -> &'static str {
+    for arg in args {
+        match *arg {
+            "status" => return "status",
+            "for-each-ref" => return "branches",
+            "checkout" => return "checkout",
+            "add" => return "stage",
+            "reset" | "rm" => return "unstage",
+            "commit" => return "commit",
+            "push" => return "push",
+            "pull" => return "pull",
+            "fetch" => return "fetch",
+            "clone" => return "clone",
+            _ => {}
+        }
+    }
+    "command"
+}
+
+fn run_git_with_timeout(
+    cwd: &Path,
+    args: &[&str],
+    token: Option<&str>,
+    timeout: Duration,
+) -> Result<Output, GitError> {
+    let _permit = GIT_SEMAPHORE.acquire();
+
     let mut command = Command::new("git");
-    command.current_dir(cwd).args(args);
+    command.current_dir(cwd);
+    let secret = token.filter(|value| !value.is_empty());
+    if secret.is_some() {
+        command.args(["-c", "credential.helper="]);
+    }
+    command.args(args);
     configure_command(&mut command);
 
-    let _guard = if let Some(secret) = token.filter(|value| !value.is_empty()) {
+    let _guard = if let Some(secret) = secret {
         let guard = AskPassGuard::create()?;
         command.env("GIT_ASKPASS", &guard.script_path);
         command.env("NOIR_GIT_TOKEN", secret);
+        apply_github_extraheader(&mut command, secret);
         Some(guard)
     } else {
         None
     };
 
-    command.output().map_err(|error| {
+    let child = command.spawn().map_err(|error| {
         if error.kind() == std::io::ErrorKind::NotFound {
             GitError::GitNotInstalled
         } else {
@@ -168,11 +376,22 @@ fn run_git(cwd: &Path, args: &[&str], token: Option<&str>) -> Result<Output, Git
                 message: error.to_string(),
             }
         }
-    })
+    })?;
+
+    wait_with_timeout(child, timeout, command_label(args))
 }
 
-fn run_git_checked(cwd: &Path, args: &[&str], token: Option<&str>) -> Result<Output, GitError> {
-    let output = run_git(cwd, args, token)?;
+fn run_git(cwd: &Path, args: &[&str], token: Option<&str>) -> Result<Output, GitError> {
+    run_git_with_timeout(cwd, args, token, DEFAULT_GIT_TIMEOUT)
+}
+
+fn run_git_checked_with_timeout(
+    cwd: &Path,
+    args: &[&str],
+    token: Option<&str>,
+    timeout: Duration,
+) -> Result<Output, GitError> {
+    let output = run_git_with_timeout(cwd, args, token, timeout)?;
     if output.status.success() {
         return Ok(output);
     }
@@ -187,6 +406,10 @@ fn run_git_checked(cwd: &Path, args: &[&str], token: Option<&str>) -> Result<Out
         format!("git exited with status {}", output.status)
     };
     Err(GitError::CommandFailed { message })
+}
+
+fn run_git_checked(cwd: &Path, args: &[&str], token: Option<&str>) -> Result<Output, GitError> {
+    run_git_checked_with_timeout(cwd, args, token, DEFAULT_GIT_TIMEOUT)
 }
 
 fn repo_toplevel(workspace_root: Option<&Path>) -> Result<PathBuf, GitError> {
@@ -441,14 +664,14 @@ pub fn commit(workspace_root: Option<&Path>, message: String) -> Result<(), GitE
 pub fn push(workspace_root: Option<&Path>) -> Result<(), GitError> {
     let toplevel = repo_toplevel(workspace_root)?;
     let token = crate::github::load_token().ok().flatten();
-    run_git_checked(&toplevel, &["push"], token.as_deref())?;
+    run_git_checked_with_timeout(&toplevel, &["push"], token.as_deref(), NETWORK_GIT_TIMEOUT)?;
     Ok(())
 }
 
 pub fn pull(workspace_root: Option<&Path>) -> Result<(), GitError> {
     let toplevel = repo_toplevel(workspace_root)?;
     let token = crate::github::load_token().ok().flatten();
-    run_git_checked(&toplevel, &["pull"], token.as_deref())?;
+    run_git_checked_with_timeout(&toplevel, &["pull"], token.as_deref(), NETWORK_GIT_TIMEOUT)?;
     Ok(())
 }
 
@@ -495,7 +718,12 @@ pub(crate) fn push_branch(workspace_root: Option<&Path>, branch: &str) -> Result
     let branch = validate_branch_ref(branch)?;
     let token = crate::github::load_token().ok().flatten();
     let refspec = format!("refs/heads/{branch}");
-    run_git_checked(&toplevel, &["push", "-u", "origin", &refspec], token.as_deref())?;
+    run_git_checked_with_timeout(
+        &toplevel,
+        &["push", "-u", "origin", &refspec],
+        token.as_deref(),
+        NETWORK_GIT_TIMEOUT,
+    )?;
     Ok(())
 }
 
@@ -508,10 +736,11 @@ pub(crate) fn checkout_remote_branch(
     let token = crate::github::load_token().ok().flatten();
     let remote_tracking = format!("refs/remotes/origin/{branch}");
     let refspec = format!("+refs/heads/{branch}:{remote_tracking}");
-    run_git_checked(
+    run_git_checked_with_timeout(
         &toplevel,
         &["fetch", "origin", &refspec],
         token.as_deref(),
+        NETWORK_GIT_TIMEOUT,
     )?;
 
     let local_ref = format!("refs/heads/{branch}");
@@ -590,11 +819,55 @@ pub fn clone_repo(
     })?;
     let token = crate::github::load_token().ok().flatten();
 
-    run_git_checked(
+    run_git_checked_with_timeout(
         parent_dir,
         &["clone", "--", parsed_url.as_str(), target_str],
         token.as_deref(),
+        CLONE_GIT_TIMEOUT,
     )?;
 
     Ok(target_dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_output_redacts_raw_and_basic_auth_tokens() {
+        let secret = "ghp_secretToken123";
+        let basic = basic_auth_token(secret);
+        let raw = format!("fatal: token {secret} header Authorization: Basic {basic}");
+        let sanitized = sanitize_output(&raw, Some(secret));
+        assert!(!sanitized.contains(secret));
+        assert!(!sanitized.contains(&basic));
+        assert_eq!(sanitized, "fatal: token *** header Authorization: Basic ***");
+    }
+
+    #[test]
+    fn base64_encodes_rfc4648_vectors() {
+        assert_eq!(base64_encode(b""), "");
+        assert_eq!(base64_encode(b"f"), "Zg==");
+        assert_eq!(base64_encode(b"fo"), "Zm8=");
+        assert_eq!(base64_encode(b"foo"), "Zm9v");
+        assert_eq!(base64_encode(b"x-access-token:abc"), "eC1hY2Nlc3MtdG9rZW46YWJj");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wait_with_timeout_drains_large_streams_and_enforces_deadline() {
+        let mut ok_cmd = Command::new("/bin/sh");
+        ok_cmd.args(["-c", "head -c 131072 /dev/zero | tr '\\0' 'a'"]);
+        configure_command(&mut ok_cmd);
+        let out = wait_with_timeout(ok_cmd.spawn().unwrap(), Duration::from_secs(5), "test")
+            .expect("large output should not deadlock");
+        assert_eq!(out.stdout.len(), 131_072);
+
+        let mut slow_cmd = Command::new("/bin/sh");
+        slow_cmd.args(["-c", "sleep 2"]);
+        configure_command(&mut slow_cmd);
+        let err = wait_with_timeout(slow_cmd.spawn().unwrap(), Duration::from_millis(80), "push")
+            .expect_err("slow command should time out");
+        assert!(matches!(err, GitError::CommandFailed { message } if message.contains("timed out")));
+    }
 }

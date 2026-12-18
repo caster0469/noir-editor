@@ -17,6 +17,23 @@ use std::{
 };
 
 const DEBOUNCE: Duration = Duration::from_millis(90);
+const IGNORED_WATCH_DIRS: &[&str] = &[".git", "node_modules", "target", "dist", ".next"];
+
+fn is_ignored_dir_name(name: &std::ffi::OsStr) -> bool {
+    name.to_str()
+        .is_some_and(|value| IGNORED_WATCH_DIRS.contains(&value))
+}
+
+fn is_ignored_under_root(root: Option<&Path>, path: &Path) -> bool {
+    if let Some(root) = root
+        && let Ok(rel) = path.strip_prefix(root)
+    {
+        return rel
+            .components()
+            .any(|component| matches!(component, std::path::Component::Normal(name) if is_ignored_dir_name(name)));
+    }
+    path.file_name().is_some_and(is_ignored_dir_name)
+}
 
 #[derive(Clone, Default)]
 struct Paths {
@@ -26,8 +43,13 @@ struct Paths {
 
 impl Paths {
     fn includes(&self, path: &Path) -> bool {
-        self.files.contains(path)
-            || self.directories.contains(path)
+        if self.files.contains(path) {
+            return true;
+        }
+        if path.file_name().is_some_and(is_ignored_dir_name) {
+            return false;
+        }
+        self.directories.contains(path)
             || path
                 .parent()
                 .is_some_and(|parent| self.directories.contains(parent))
@@ -150,6 +172,9 @@ impl WorkspaceWatcher {
                 Err(Error::Missing) => continue,
                 Err(error) => return Err(error),
             }
+            if is_ignored_under_root(scope.root.as_deref(), &path) {
+                continue;
+            }
             wanted.insert(path.clone());
             paths.directories.insert(path);
         }
@@ -202,5 +227,40 @@ impl WorkspaceWatcher {
             let _ = self.wake.try_send(());
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ignores_heavy_and_git_internal_directories() {
+        let root = PathBuf::from("/tmp/target/project");
+        assert!(!is_ignored_under_root(Some(&root), &root));
+        assert!(is_ignored_under_root(Some(&root), &root.join(".git")));
+        assert!(is_ignored_under_root(
+            Some(&root),
+            &root.join(".git").join("objects")
+        ));
+        assert!(is_ignored_under_root(Some(&root), &root.join("node_modules")));
+        assert!(is_ignored_under_root(
+            Some(&root),
+            &root.join("apps/web/node_modules/pkg")
+        ));
+        assert!(is_ignored_under_root(Some(&root), &root.join("target")));
+        assert!(is_ignored_under_root(Some(&root), &root.join("dist")));
+        assert!(is_ignored_under_root(Some(&root), &root.join(".next")));
+        assert!(!is_ignored_under_root(Some(&root), &root.join("src")));
+
+        let mut paths = Paths::default();
+        paths.directories.insert(root.clone());
+        let open_git_msg = root.join(".git/COMMIT_EDITMSG");
+        paths.files.insert(open_git_msg.clone());
+
+        assert!(paths.includes(&root.join("src")));
+        assert!(!paths.includes(&root.join(".git")));
+        assert!(!paths.includes(&root.join("node_modules")));
+        assert!(paths.includes(&open_git_msg));
     }
 }

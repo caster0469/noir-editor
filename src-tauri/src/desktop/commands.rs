@@ -1049,6 +1049,10 @@ fn dispatch(window: &Webview, state: &State, session: &Session, request: Request
         }
         Request::Watch(input) => {
             let mut watcher = lock(&session.watcher)?;
+            if input.directories.is_empty() && input.files.is_empty() {
+                *watcher = None;
+                return json(());
+            }
             if watcher.is_none() {
                 let app = window.app_handle().clone();
                 let report = app.clone();
@@ -1142,6 +1146,7 @@ fn open_project(
     if !separate && scope.root.as_ref() != Some(&project.path) {
         scope.root = Some(project.path.clone());
         drop(scope);
+        *lock(&session.watcher)? = None;
         session.lsp.shutdown();
     } else {
         drop(scope);
