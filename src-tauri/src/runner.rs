@@ -49,6 +49,7 @@ pub enum Request {
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RunScript {
+    Tauri,
     Dev,
     Start,
 }
@@ -56,6 +57,7 @@ pub enum RunScript {
 impl RunScript {
     pub fn name(&self) -> &'static str {
         match self {
+            Self::Tauri => "tauri",
             Self::Dev => "dev",
             Self::Start => "start",
         }
@@ -146,6 +148,9 @@ impl Plan {
         let (command, manifest_digest) = project_detection::detect(scope, root)?
             .into_command_with_port(action, script, port)
             .ok_or(Error::Unsupported)?;
+        if port.is_some() && command.is_tauri() {
+            return Err(Error::Invalid);
+        }
         Ok(Self {
             root: root.clone(),
             action,
@@ -164,7 +169,7 @@ impl Plan {
     }
 
     pub fn script(&self) -> &str {
-        self.command.args.get(1).map_or("", String::as_str)
+        self.command.script_name().unwrap_or("")
     }
 
     pub fn port(&self) -> Option<u16> {
@@ -179,7 +184,9 @@ impl Plan {
         let mut command =
             environment::project_command(self.program().tool()).ok_or(Error::Missing)?;
         command.current_dir(&self.root).args(&self.command.args);
-        if let Some(port) = self.port {
+        if let Some(port) = self.port
+            && !self.command.is_tauri()
+        {
             command.env("PORT", port.to_string());
         }
         Ok(command)
@@ -231,7 +238,8 @@ impl Runner {
         } else {
             None
         };
-        let process = Process::spawn_command(PathBuf::new(), action, String::new(), None, command)?;
+        let process =
+            Process::spawn_command(PathBuf::new(), action, String::new(), None, false, command)?;
         if let Some(id) = replace {
             registry.entries.remove(&id);
         }
@@ -326,6 +334,7 @@ pub struct Process {
     pub action: CommandKind,
     pub script: String,
     pub port: Option<u16>,
+    desktop_app: bool,
     started: Instant,
     stop: AtomicBool,
     snapshot: Mutex<Snapshot>,
@@ -386,7 +395,15 @@ fn clean_npm_env(command: &mut Command) {
 impl Process {
     fn spawn(plan: Plan, command: Command) -> Result<Arc<Self>> {
         let script = plan.script().to_owned();
-        Self::spawn_command(plan.root, plan.action, script, plan.port, command)
+        let desktop_app = plan.command.is_tauri();
+        Self::spawn_command(
+            plan.root,
+            plan.action,
+            script,
+            plan.port,
+            desktop_app,
+            command,
+        )
     }
 
     fn spawn_command(
@@ -394,6 +411,7 @@ impl Process {
         action: CommandKind,
         script: String,
         port: Option<u16>,
+        desktop_app: bool,
         mut command: Command,
     ) -> Result<Arc<Self>> {
         clean_npm_env(&mut command);
@@ -404,6 +422,7 @@ impl Process {
             pid: tree.pid(),
             script,
             port,
+            desktop_app,
             root,
             action,
             started: Instant::now(),
@@ -607,7 +626,9 @@ impl Process {
     }
 
     pub fn can_open_url(&self) -> bool {
-        self.action == CommandKind::Run && self.status().state == State::Running
+        self.action == CommandKind::Run
+            && !self.desktop_app
+            && self.status().state == State::Running
     }
 }
 

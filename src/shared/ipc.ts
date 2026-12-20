@@ -246,7 +246,7 @@ const processPort = z.number().int().min(1).max(65535)
 export const projectProcessRequestSchema = z.discriminatedUnion('operation', [
   z.strictObject({
     operation: z.literal('run'),
-    script: z.enum(['dev', 'start']).optional(),
+    script: z.enum(['tauri', 'dev', 'start']).optional(),
     port: processPort.optional()
   }),
   z.strictObject({ operation: z.literal('build') }),
