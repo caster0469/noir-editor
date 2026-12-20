@@ -134,7 +134,10 @@ fn ipc_accepts_only_typed_operations() {
         let valid = format!(r#"{{"operation":"{operation}"}}"#);
         assert!(serde_json::from_str::<Request>(&valid).is_ok());
     }
-    assert!(serde_json::from_str::<Request>(r#"{"operation":"run","script":"start"}"#).is_ok());
+    for script in ["tauri", "dev", "start"] {
+        let valid = format!(r#"{{"operation":"run","script":"{script}"}}"#);
+        assert!(serde_json::from_str::<Request>(&valid).is_ok());
+    }
     for invalid in [
         r#"{"operation":"run","script":"deploy"}"#,
         r#"{"operation":"build","script":"start"}"#,
@@ -200,6 +203,36 @@ fn selects_only_detected_scripts_and_requires_current_approval() {
         detect(CommandKind::Build),
         Err(Error::Unsupported)
     ));
+}
+
+#[test]
+fn tauri_run_disallows_port_and_web_preview_url_opening() {
+    let (_directory, scope) = workspace();
+    let root = scope.root.as_ref().unwrap();
+    fs::create_dir(root.join("src-tauri")).unwrap();
+    fs::write(root.join("src-tauri/tauri.conf.json"), "{}").unwrap();
+    fs::write(
+        root.join("package.json"),
+        r#"{"packageManager":"pnpm@9.0.0","devDependencies":{"@tauri-apps/cli":"*"},"scripts":{"dev":"vite"}}"#,
+    )
+    .unwrap();
+
+    let tauri_plan = Plan::detect(&scope, CommandKind::Run).unwrap();
+    assert_eq!(tauri_plan.script(), "tauri");
+    assert_eq!(tauri_plan.args_display(), "tauri dev");
+    assert!(matches!(
+        Plan::detect_run(&scope, CommandKind::Run, Some("tauri"), Some(5173)),
+        Err(Error::Invalid)
+    ));
+
+    let runner = Runner::default();
+    let status = runner
+        .start(tauri_plan, None, |plan| Ok(fixture(plan.root(), "streams")))
+        .unwrap();
+    let process = runner.process(status.id).unwrap();
+    assert!(!process.can_open_url());
+    fs::write(process.root.join("finish"), "").unwrap();
+    assert_eq!(completed(&process).state, State::Exited);
 }
 
 #[cfg(unix)]

@@ -43,7 +43,12 @@ import { IconButton } from './IconButton'
 type Log = Extract<ProjectProcessResponse, { type: 'output' }>['value']
 type Stream = Log['chunks'][number]['stream']
 type LogChunk = { id: number; stream: Stream; text: string }
-type Job = { status: ProjectProcessStatus; updated: number }
+type Job = {
+  status: ProjectProcessStatus
+  updated: number
+  desktopApp?: boolean
+}
+type RunScript = Extract<ProjectProcessRequest, { operation: 'run' }>['script']
 type Inspection = {
   project: ProjectDetection
   tools: {
@@ -64,6 +69,25 @@ const active = (status?: ProjectProcessStatus) =>
   status?.state === 'running' || status?.state === 'stopping'
 const commandLabel = (command: ProjectDetection['commands'][number]) =>
   [command.program, ...command.args].join(' ')
+const isTauriCommand = (command: ProjectDetection['commands'][number]) =>
+  command.kind === 'run' &&
+  ((command.program === 'npm' &&
+    command.args[0] === 'run' &&
+    command.args[1] === 'tauri' &&
+    command.args[2] === 'dev') ||
+    (command.program !== 'npm' &&
+      command.args[0] === 'tauri' &&
+      command.args[1] === 'dev'))
+const commandScript = (
+  command: ProjectDetection['commands'][number]
+): NonNullable<RunScript> | undefined => {
+  if (isTauriCommand(command)) return 'tauri'
+  if (command.args[0] === 'run') {
+    const name = command.args[1]
+    if (name === 'dev' || name === 'start') return name
+  }
+  return undefined
+}
 const parsePort = (
   value: string
 ): { valid: true; port?: number } | { valid: false } => {
@@ -245,6 +269,8 @@ export default function RunManager({
     }
   }, [project, visible, refresh])
 
+  const desktopJob = Boolean(job?.desktopApp)
+
   useEffect(() => {
     if (jobId === undefined) return
     let disposed = false
@@ -285,12 +311,14 @@ export default function RunManager({
                 next.push({ stream, text, id: output.nextCursor + next.length })
             }
           }
-          for (const chunk of next) detector.push(chunk.stream, chunk.text)
-          if (complete) {
-            detector.push('stdout', '\n')
-            detector.push('stderr', '\n')
+          if (!desktopJob) {
+            for (const chunk of next) detector.push(chunk.stream, chunk.text)
+            if (complete) {
+              detector.push('stdout', '\n')
+              detector.push('stderr', '\n')
+            }
+            setUrls(detector.push('stdout', ''))
           }
-          setUrls(detector.push('stdout', ''))
           if (chunks.length + next.length > logLimit || output.truncated)
             setTruncated(true)
           if (next.length) {
@@ -303,7 +331,7 @@ export default function RunManager({
             if (current?.status.id !== jobId) return current
             // A reply issued before Stop can arrive after its terminal status.
             if (!active(current.status) && active(output.status)) return current
-            return { status: output.status, updated }
+            return { ...current, status: output.status, updated }
           })
           if (complete) return
         }
@@ -314,16 +342,17 @@ export default function RunManager({
     return () => {
       disposed = true
     }
-  }, [jobId, retry])
+  }, [jobId, retry, desktopJob])
 
   const commands = inspection?.project.commands ?? []
   const runCommands = commands.filter(
-    ({ kind, args }) =>
-      kind === 'run' && (args[1] === 'dev' || args[1] === 'start')
+    (command) => command.kind === 'run' && commandScript(command) !== undefined
   )
   const selected =
-    runCommands.find(({ args }) => args[1] === selection) ?? runCommands[0]
-  const script = selected?.args[1]
+    runCommands.find((command) => commandScript(command) === selection) ??
+    runCommands[0]
+  const script = selected ? commandScript(selected) : undefined
+  const isDesktopApp = selected ? isTauriCommand(selected) : false
   const status = job?.status
   const running = active(status)
   const currentUrl = urls.includes(selectedUrl) ? selectedUrl : urls[0]
@@ -379,7 +408,7 @@ export default function RunManager({
     return false
   }
 
-  function startJob(nextStatus: ProjectProcessStatus) {
+  function startJob(nextStatus: ProjectProcessStatus, desktopApp = false) {
     setExternalPreview(false)
     setUrls([])
     setSelectedUrl('')
@@ -387,7 +416,7 @@ export default function RunManager({
     setLog([])
     setTruncated(false)
     setOutputError(undefined)
-    setJob({ status: nextStatus, updated: performance.now() })
+    setJob({ status: nextStatus, updated: performance.now(), desktopApp })
     showOutput()
   }
 
@@ -413,10 +442,20 @@ export default function RunManager({
       const response = await unwrap(projectProcess(request))
       if (response.type !== 'status') throw new Error('Invalid status response')
       if (request.operation !== 'stop') {
-        startJob(response.value)
+        const desktopApp =
+          request.operation === 'run'
+            ? request.script === 'tauri'
+            : request.operation === 'restart'
+              ? Boolean(job?.desktopApp)
+              : false
+        startJob(response.value, desktopApp)
       } else {
         // The output reader receives the final status and drains the remaining chunks.
-        setJob({ status: response.value, updated: performance.now() })
+        setJob((current) => ({
+          ...current,
+          status: response.value,
+          updated: performance.now()
+        }))
       }
     } catch (error) {
       setActionError(clientError(error))
@@ -532,16 +571,22 @@ export default function RunManager({
                 <select
                   value={script ?? ''}
                   disabled={!selected || pending}
-                  onChange={(event) => setSelection(event.target.value)}
+                  onChange={(event) => {
+                    setSelection(event.target.value)
+                    setPortError(false)
+                  }}
                 >
                   {!selected && (
                     <option value="">{t('runner.noCommand')}</option>
                   )}
-                  {runCommands.map((command) => (
-                    <option key={command.args[1]} value={command.args[1]}>
-                      {commandLabel(command)}
-                    </option>
-                  ))}
+                  {runCommands.map((command) => {
+                    const value = commandScript(command)
+                    return (
+                      <option key={value} value={value}>
+                        {commandLabel(command)}
+                      </option>
+                    )
+                  })}
                 </select>
               </label>
               <div className="run-port">
@@ -555,7 +600,7 @@ export default function RunManager({
                   step={1}
                   value={portInput}
                   placeholder={t('runner.portPlaceholder')}
-                  disabled={!selected || pending || running}
+                  disabled={!selected || isDesktopApp || pending || running}
                   aria-invalid={portError || undefined}
                   onChange={(event) => {
                     setPortInput(event.target.value)
@@ -574,9 +619,14 @@ export default function RunManager({
             <button
               type="button"
               className="run-control-primary"
-              disabled={disabled || (script !== 'dev' && script !== 'start')}
+              disabled={disabled || !script}
               onClick={() => {
-                if (script !== 'dev' && script !== 'start') return
+                if (!script) return
+                if (isDesktopApp) {
+                  setPortError(false)
+                  void control({ operation: 'run', script })
+                  return
+                }
                 const parsed = parsePort(portInput)
                 if (!parsed.valid) {
                   setPortError(true)
@@ -640,7 +690,7 @@ export default function RunManager({
               })}
             </div>
           </div>
-          {status?.action === 'run' && currentUrl && (
+          {status?.action === 'run' && !job?.desktopApp && currentUrl && (
             <>
               <div className="run-command">
                 <label htmlFor={localUrlId}>{t('runner.localUrl')}</label>
