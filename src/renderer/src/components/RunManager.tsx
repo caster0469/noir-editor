@@ -19,6 +19,7 @@ import { createPortal } from 'react-dom'
 import type {
   EnvironmentDetection,
   ErrorCode,
+  PortProcessInfo,
   PreviewRequest,
   Project,
   ProjectDetection,
@@ -31,8 +32,10 @@ import { clientError, unwrap } from '../features/client'
 import { LocalUrls } from '../features/localUrls'
 import { locale } from '../locales'
 import {
+  checkPortInUse,
   detectEnvironment,
   installTool,
+  killPortProcess,
   livePreview,
   noir,
   openLocalUrl,
@@ -43,12 +46,20 @@ import { IconButton } from './IconButton'
 type Log = Extract<ProjectProcessResponse, { type: 'output' }>['value']
 type Stream = Log['chunks'][number]['stream']
 type LogChunk = { id: number; stream: Stream; text: string }
+type RunScript = Extract<ProjectProcessRequest, { operation: 'run' }>['script']
 type Job = {
   status: ProjectProcessStatus
   updated: number
   desktopApp?: boolean
+  script?: NonNullable<RunScript>
+  port?: number
 }
-type RunScript = Extract<ProjectProcessRequest, { operation: 'run' }>['script']
+type PortConflict = {
+  port: number
+  process: PortProcessInfo
+  script: NonNullable<RunScript>
+  error?: 'killFailed' | 'stillInUse'
+}
 type Inspection = {
   project: ProjectDetection
   tools: {
@@ -100,6 +111,11 @@ const parsePort = (
   }
   return { valid: true, port }
 }
+const portInUsePattern =
+  /eaddrinuse|address already in use|\bport\s+\d+\s+(?:is\s+)?already\s+in\s+use|\bport\s+\d+\s+is\s+in\s+use/i
+const isPortInUseError = (text: string) => portInUsePattern.test(text)
+const delay = (ms: number) =>
+  new Promise<void>((resolve) => window.setTimeout(resolve, ms))
 
 function Elapsed({ job }: { job: Job }) {
   const [now, setNow] = useState(() => performance.now())
@@ -205,6 +221,7 @@ export default function RunManager({
   const [selection, setSelection] = useState('')
   const [portInput, setPortInput] = useState('')
   const [portError, setPortError] = useState(false)
+  const [portConflict, setPortConflict] = useState<PortConflict | null>(null)
   const portId = useId()
   const [job, setJob] = useState<Job>()
   const [pending, setPending] = useState(false)
@@ -270,12 +287,16 @@ export default function RunManager({
   }, [project, visible, refresh])
 
   const desktopJob = Boolean(job?.desktopApp)
+  const jobPort = job?.port
+  const jobScript = job?.script
 
   useEffect(() => {
     if (jobId === undefined) return
     let disposed = false
     const detector = new LocalUrls()
     const decoders = { stdout: new TextDecoder(), stderr: new TextDecoder() }
+    const portTail = { stdout: '', stderr: '' }
+    let portCheckDone = false
     // A retry replays the native bounded buffer from its beginning.
     let cursor = 0
     let chunks: LogChunk[] = []
@@ -295,6 +316,8 @@ export default function RunManager({
             decoders.stderr.decode()
             detector.resetStream('stdout')
             detector.resetStream('stderr')
+            portTail.stdout = ''
+            portTail.stderr = ''
           }
           const first = output.nextCursor - output.chunks.length
           const next = output.chunks.map(({ stream, bytes }, index) => ({
@@ -312,7 +335,25 @@ export default function RunManager({
             }
           }
           if (!desktopJob) {
-            for (const chunk of next) detector.push(chunk.stream, chunk.text)
+            for (const chunk of next) {
+              detector.push(chunk.stream, chunk.text)
+              if (jobPort !== undefined && jobScript && !portCheckDone) {
+                const combined = portTail[chunk.stream] + chunk.text
+                if (isPortInUseError(combined)) {
+                  portCheckDone = true
+                  void checkPortInUse(jobPort).then((result) => {
+                    if (!disposed && result.ok && result.value !== null) {
+                      setPortConflict({
+                        port: jobPort,
+                        process: result.value,
+                        script: jobScript
+                      })
+                    }
+                  })
+                }
+                portTail[chunk.stream] = combined.slice(-160)
+              }
+            }
             if (complete) {
               detector.push('stdout', '\n')
               detector.push('stderr', '\n')
@@ -342,7 +383,7 @@ export default function RunManager({
     return () => {
       disposed = true
     }
-  }, [jobId, retry, desktopJob])
+  }, [jobId, retry, desktopJob, jobPort, jobScript])
 
   const commands = inspection?.project.commands ?? []
   const runCommands = commands.filter(
@@ -408,15 +449,26 @@ export default function RunManager({
     return false
   }
 
-  function startJob(nextStatus: ProjectProcessStatus, desktopApp = false) {
+  function startJob(
+    nextStatus: ProjectProcessStatus,
+    desktopApp = false,
+    meta?: { script?: NonNullable<RunScript>; port?: number }
+  ) {
     setExternalPreview(false)
     setUrls([])
     setSelectedUrl('')
     setUrlError(undefined)
+    setPortConflict(null)
     setLog([])
     setTruncated(false)
     setOutputError(undefined)
-    setJob({ status: nextStatus, updated: performance.now(), desktopApp })
+    setJob({
+      status: nextStatus,
+      updated: performance.now(),
+      desktopApp,
+      script: meta?.script,
+      port: meta?.port
+    })
     showOutput()
   }
 
@@ -434,29 +486,161 @@ export default function RunManager({
     }
   }
 
+  async function executeControl(request: ProjectProcessRequest) {
+    const response = await unwrap(projectProcess(request))
+    if (response.type !== 'status') throw new Error('Invalid status response')
+    if (request.operation !== 'stop') {
+      const desktopApp =
+        request.operation === 'run'
+          ? request.script === 'tauri'
+          : request.operation === 'restart'
+            ? Boolean(job?.desktopApp)
+            : false
+      const meta =
+        request.operation === 'run'
+          ? { script: request.script, port: request.port }
+          : request.operation === 'restart'
+            ? { script: job?.script, port: job?.port }
+            : undefined
+      startJob(response.value, desktopApp, meta)
+    } else {
+      // The output reader receives the final status and drains the remaining chunks.
+      setJob((current) => ({
+        ...current,
+        status: response.value,
+        updated: performance.now()
+      }))
+    }
+  }
+
   async function control(request: ProjectProcessRequest) {
     if (pending) return
     setPending(true)
     setActionError(undefined)
     try {
-      const response = await unwrap(projectProcess(request))
-      if (response.type !== 'status') throw new Error('Invalid status response')
-      if (request.operation !== 'stop') {
-        const desktopApp =
-          request.operation === 'run'
-            ? request.script === 'tauri'
-            : request.operation === 'restart'
-              ? Boolean(job?.desktopApp)
-              : false
-        startJob(response.value, desktopApp)
-      } else {
-        // The output reader receives the final status and drains the remaining chunks.
-        setJob((current) => ({
-          ...current,
-          status: response.value,
-          updated: performance.now()
-        }))
+      await executeControl(request)
+    } catch (error) {
+      setActionError(clientError(error))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  async function handleRun() {
+    if (pending || running || !script) return
+    if (isDesktopApp) {
+      setPortError(false)
+      setPortConflict(null)
+      await control({ operation: 'run', script })
+      return
+    }
+    const parsed = parsePort(portInput)
+    if (!parsed.valid) {
+      setPortError(true)
+      return
+    }
+    setPortError(false)
+    setPortConflict(null)
+    if (parsed.port === undefined) {
+      await control({ operation: 'run', script })
+      return
+    }
+    setPending(true)
+    setActionError(undefined)
+    try {
+      const check = await checkPortInUse(parsed.port)
+      if (check.ok && check.value !== null) {
+        setPortConflict({
+          port: parsed.port,
+          process: check.value,
+          script
+        })
+        return
       }
+      await executeControl({ operation: 'run', script, port: parsed.port })
+    } catch (error) {
+      setActionError(clientError(error))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  async function handleRestart() {
+    if (
+      pending ||
+      !status ||
+      status.state === 'stopping' ||
+      status.action === 'install'
+    ) {
+      return
+    }
+    const needsPortCheck =
+      !active(status) &&
+      !job?.desktopApp &&
+      job?.port !== undefined &&
+      job.script !== undefined
+    if (!needsPortCheck) {
+      await control({ operation: 'restart', id: status.id })
+      return
+    }
+    const targetPort = job.port!
+    const targetScript = job.script!
+    setPending(true)
+    setActionError(undefined)
+    setPortConflict(null)
+    try {
+      const check = await checkPortInUse(targetPort)
+      if (check.ok && check.value !== null) {
+        setPortConflict({
+          port: targetPort,
+          process: check.value,
+          script: targetScript
+        })
+        return
+      }
+      await executeControl({ operation: 'restart', id: status.id })
+    } catch (error) {
+      setActionError(clientError(error))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  async function handleReleaseAndRestart() {
+    if (pending || !portConflict) return
+    const conflict = portConflict
+    setPending(true)
+    setActionError(undefined)
+    try {
+      const killed = await killPortProcess(conflict.process.pid)
+      if (!killed.ok) {
+        setPortConflict({ ...conflict, error: 'killFailed' })
+        return
+      }
+      let remaining: PortProcessInfo | null = conflict.process
+      for (let attempt = 0; attempt < 5; attempt++) {
+        await delay(200)
+        const check = await checkPortInUse(conflict.port)
+        if (!check.ok || check.value === null) {
+          remaining = null
+          break
+        }
+        remaining = check.value
+      }
+      if (remaining !== null) {
+        setPortConflict({
+          ...conflict,
+          process: remaining,
+          error: 'stillInUse'
+        })
+        return
+      }
+      setPortConflict(null)
+      await executeControl({
+        operation: 'run',
+        script: conflict.script,
+        port: conflict.port
+      })
     } catch (error) {
       setActionError(clientError(error))
     } finally {
@@ -574,6 +758,7 @@ export default function RunManager({
                   onChange={(event) => {
                     setSelection(event.target.value)
                     setPortError(false)
+                    setPortConflict(null)
                   }}
                 >
                   {!selected && (
@@ -605,6 +790,7 @@ export default function RunManager({
                   onChange={(event) => {
                     setPortInput(event.target.value)
                     setPortError(false)
+                    setPortConflict(null)
                   }}
                 />
                 {portError && (
@@ -615,30 +801,52 @@ export default function RunManager({
               </div>
             </>
           )}
+          {portConflict && (
+            <div className="run-port-conflict" role="alert">
+              <p>
+                {portConflict.process.name
+                  ? t('runner.portConflict.messageWithName', {
+                      port: portConflict.port,
+                      name: portConflict.process.name,
+                      pid: portConflict.process.pid
+                    })
+                  : t('runner.portConflict.message', {
+                      port: portConflict.port,
+                      pid: portConflict.process.pid
+                    })}
+              </p>
+              {portConflict.error && (
+                <p className="run-port-conflict-hint">
+                  {t(`runner.portConflict.${portConflict.error}`, {
+                    pid: portConflict.process.pid
+                  })}
+                </p>
+              )}
+              <div className="run-port-conflict-actions">
+                <button
+                  type="button"
+                  className="run-port-conflict-release"
+                  disabled={pending}
+                  onClick={() => void handleReleaseAndRestart()}
+                >
+                  {t('runner.portConflict.releaseAndRestart')}
+                </button>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => setPortConflict(null)}
+                >
+                  {t('runner.portConflict.cancel')}
+                </button>
+              </div>
+            </div>
+          )}
           <div className="run-controls">
             <button
               type="button"
               className="run-control-primary"
               disabled={disabled || !script}
-              onClick={() => {
-                if (!script) return
-                if (isDesktopApp) {
-                  setPortError(false)
-                  void control({ operation: 'run', script })
-                  return
-                }
-                const parsed = parsePort(portInput)
-                if (!parsed.valid) {
-                  setPortError(true)
-                  return
-                }
-                setPortError(false)
-                void control({
-                  operation: 'run',
-                  script,
-                  ...(parsed.port !== undefined ? { port: parsed.port } : {})
-                })
-              }}
+              onClick={() => void handleRun()}
             >
               <Play aria-hidden="true" />
               <span>{t('runner.run')}</span>
@@ -662,10 +870,7 @@ export default function RunManager({
                   status.state === 'stopping' ||
                   status.action === 'install'
                 }
-                onClick={() => {
-                  if (status)
-                    void control({ operation: 'restart', id: status.id })
-                }}
+                onClick={() => void handleRestart()}
               >
                 <RotateCw aria-hidden="true" />
                 <span>{t('runner.restart')}</span>

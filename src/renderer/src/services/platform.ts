@@ -5,6 +5,7 @@ import type {
   InstallToolResponse,
   RequiredTool,
   PreviewRequest,
+  PortProcessInfo,
   ProjectProcessRequest,
   ProjectProcessResponse,
   GitHubAuthError,
@@ -164,6 +165,22 @@ export function projectProcess(
   const parsed = projectProcessRequestSchema.safeParse(request)
   if (!parsed.success) return Promise.resolve({ ok: false, error: 'invalid' })
   return runnerCall('project_process', { request: parsed.data })
+}
+
+export function checkPortInUse(
+  port: number
+): Promise<Result<PortProcessInfo | null>> {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    return Promise.resolve({ ok: false, error: 'invalid' })
+  }
+  return runnerCall<PortProcessInfo | null>('check_port_in_use', { port })
+}
+
+export function killPortProcess(pid: number): Promise<Result<void>> {
+  if (!Number.isInteger(pid) || pid <= 0) {
+    return Promise.resolve({ ok: false, error: 'invalid' })
+  }
+  return runnerCall<void>('kill_port_process', { pid })
 }
 
 export function openLocalUrl(id: number, url: string): Promise<Result<void>> {

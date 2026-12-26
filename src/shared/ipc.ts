@@ -270,6 +270,10 @@ export type PreviewRequest =
   | { operation: 'hide' | 'reload' | 'destroy'; token: number }
 
 export type ProjectProcessRequest = z.infer<typeof projectProcessRequestSchema>
+export type PortProcessInfo = {
+  pid: number
+  name: string
+}
 export type ProjectProcessStatus = {
   id: number
   pid: number

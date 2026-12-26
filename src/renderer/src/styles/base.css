@@ -1205,6 +1205,63 @@ svg {
   color: var(--text);
 }
 
+.run-port-conflict {
+  display: grid;
+  gap: 6px;
+  margin-block: 6px 8px;
+  padding: 8px;
+  border: 1px solid var(--control);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.run-port-conflict p {
+  margin: 0;
+  line-height: 1.4;
+}
+
+.run-port-conflict-hint {
+  font-size: 11px;
+  color: var(--secondary);
+}
+
+.run-port-conflict-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.run-port-conflict-actions button {
+  min-width: 0;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--control);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.run-port-conflict-actions button.run-port-conflict-release {
+  background: var(--selected);
+  border-color: var(--secondary);
+  font-weight: 560;
+}
+
+.run-port-conflict-actions button:disabled {
+  opacity: 0.5;
+}
+
+.run-port-conflict-actions button:not(:disabled):hover {
+  background: var(--hover);
+}
+
 .run-output .run-controls button:disabled {
   opacity: 0.5;
 }
