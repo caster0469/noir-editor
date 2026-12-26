@@ -727,6 +727,25 @@ pub async fn project_process(
     }
 }
 
+#[tauri::command]
+pub async fn check_port_in_use(
+    window: Webview,
+    port: u16,
+) -> Result<Option<runner::PortProcessInfo>> {
+    windows::verified_session(&window)?;
+    tauri::async_runtime::spawn_blocking(move || runner::check_port_in_use(port))
+        .await
+        .map_err(|_| Error::Io)?
+}
+
+#[tauri::command]
+pub async fn kill_port_process(window: Webview, pid: u32) -> Result<()> {
+    windows::verified_session(&window)?;
+    tauri::async_runtime::spawn_blocking(move || runner::kill_port_process(pid))
+        .await
+        .map_err(|_| Error::Io)?
+}
+
 fn process_control(
     window: &Webview,
     session: &Session,

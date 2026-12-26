@@ -28,6 +28,8 @@ pub fn run() -> tauri::Result<()> {
             commands::noir,
             commands::subscribe,
             commands::project_process,
+            commands::check_port_in_use,
+            commands::kill_port_process,
             commands::open_local_url,
             commands::live_preview,
             commands::detect_environment,

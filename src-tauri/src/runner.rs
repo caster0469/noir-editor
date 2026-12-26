@@ -1,4 +1,7 @@
+mod port;
 mod tree;
+
+pub use port::{PortProcessInfo, check_port_in_use, kill_port_process};
 
 use crate::{
     environment,
