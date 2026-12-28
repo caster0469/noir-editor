@@ -1,12 +1,12 @@
-# Noir
+# NoirCodeEditor
 
 **No AI. No distractions. Just code.**
 
-Noir は Web サイト、Web アプリ、デスクトップアプリの開発に向けた、ローカルファーストのコードエディターです。開発版 **v0.2.0** では、タブ付きエディター、複数ウィンドウ、英語・日本語、Noir Dark / Noir Light に加え、Run Manager と統合ターミナルを利用できます。対象 OS は Linux、Windows、macOS です。
+NoirCodeEditor は Web サイト、Web アプリ、デスクトップアプリの開発に向けた、ローカルファーストのコードエディターです。開発版 **v0.2.0** では、タブ付きエディター、複数ウィンドウ、英語・日本語、Noir Dark / Noir Light に加え、Run Manager と統合ターミナルを利用できます。対象 OS は Linux、Windows、macOS です。
 
 ## 開発環境
 
-Noir はフロントエンド（React / TypeScript / Vite）とバックエンド（Rust / Tauri）で構成されています。初めて環境構築する場合は、以下の手順を上から順に進めてください。
+NoirCodeEditor はフロントエンド（React / TypeScript / Vite）とバックエンド（Rust / Tauri）で構成されています。初めて環境構築する場合は、以下の手順を上から順に進めてください。
 
 ### 必要なツール（全 OS 共通）
 
@@ -224,7 +224,7 @@ OS ごとの詳細なセットアップと配布要件は [Tauri 2 の開発要�
 
 フォルダーを開いて **Run Manager** を選ぶと、プロジェクトの種類、パッケージマネージャー、必要ツールの検出結果が表示されます。`package.json` の `dev` / `start`、`build`、`test` が利用できる場合は、確認ダイアログで承認して実行できます。実行中の開発サーバーがログに出したローカル URL は、選択して既定のブラウザーで開くかコピーできます。
 
-**ターミナル**では、プロジェクトルートを作業ディレクトリにして選択したシェルを起動できます。パネルを隠してもセッションは維持され、セッションやウィンドウを閉じると Noir の管理下にあるプロセスを終了します。OS ごとの実機チェック手順は [プラットフォーム互換性](docs/PLATFORM_COMPATIBILITY.md) を参照してください。
+**ターミナル**では、プロジェクトルートを作業ディレクトリにして選択したシェルを起動できます。パネルを隠してもセッションは維持され、セッションやウィンドウを閉じると NoirCodeEditor の管理下にあるプロセスを終了します。OS ごとの実機チェック手順は [プラットフォーム互換性](docs/PLATFORM_COMPATIBILITY.md) を参照してください。
 
 開発状況は [要件](docs/REQUIREMENTS.md)、[ロードマップ](docs/ROADMAP.md) を参照してください。構成・操作・手動検証は [アーキテクチャ](docs/ARCHITECTURE.md)、[デザイン](docs/DESIGN.md)、[セキュリティ](docs/SECURITY.md) に記載しています。
 

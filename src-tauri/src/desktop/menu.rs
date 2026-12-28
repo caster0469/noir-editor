@@ -39,7 +39,7 @@ pub fn label(locale: Locale, id: &str) -> &'static str {
         .chain(VIEW)
         .find(|item| item.0 == id)
         .map(|(_, en, ja)| text(locale, en, ja))
-        .unwrap_or("Noir")
+        .unwrap_or("NoirCodeEditor")
 }
 
 pub fn install(app: &AppHandle, locale: Locale) -> tauri::Result<()> {
@@ -94,12 +94,12 @@ pub fn install(app: &AppHandle, locale: Locale) -> tauri::Result<()> {
     let quit = tauri::menu::MenuItem::with_id(
         app,
         "quitNoir",
-        word("Quit Noir", "Noir を終了"),
+        word("Quit NoirCodeEditor", "NoirCodeEditor を終了"),
         true,
         Some("Cmd+Q"),
     )?;
     #[cfg(target_os = "macos")]
-    let app_menu = SubmenuBuilder::new(app, "Noir")
+    let app_menu = SubmenuBuilder::new(app, "NoirCodeEditor")
         .about(None)
         .separator()
         .hide()

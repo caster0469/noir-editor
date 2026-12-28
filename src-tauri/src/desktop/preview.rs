@@ -85,7 +85,7 @@ fn split(size: PhysicalSize<u32>, width: u8) -> Result<(Rect, Rect)> {
 
 fn separate_host(owner: &Window, token: u64, target: &Url) -> Result<Window> {
     WindowBuilder::new(owner.app_handle(), format!("preview-host-{token}"))
-        .title(format!("Noir · {}", target.origin().ascii_serialization()))
+        .title(format!("NoirCodeEditor · {}", target.origin().ascii_serialization()))
         .inner_size(760.0, 520.0)
         .visible(false)
         .parent(owner)

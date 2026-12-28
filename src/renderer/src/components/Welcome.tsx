@@ -53,7 +53,7 @@ export function Welcome({
           <Braces size={29} strokeWidth={1.4} />
         </div>
         <h1>
-          Noir<span aria-hidden="true">.</span>
+          NoirCodeEditor<span aria-hidden="true">.</span>
         </h1>
         <p className="tagline">{t('tagline')}</p>
         <div className="welcome-actions">
