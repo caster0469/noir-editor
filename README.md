@@ -89,6 +89,8 @@ npm install -g pnpm@11.25.0
 
 Command Line Tools が必要です。描画には macOS に付属する WKWebView を使用します。
 
+> 配布ビルドは Apple Silicon（`aarch64-apple-darwin`）のみ対応しています（Intel Mac は v0.2.12 まで）。
+
 ```sh
 # 1. Xcode Command Line Tools をインストール
 xcode-select --install
