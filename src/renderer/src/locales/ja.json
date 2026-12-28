@@ -49,7 +49,7 @@
   "restoreSession": "起動時に前回のセッションを復元",
   "apply": "設定を適用",
   "settingsSaved": "設定を保存しました",
-  "initializing": "Noir を起動しています…",
+  "initializing": "NoirCodeEditor を起動しています…",
   "location": "{{line}} 行、{{column}} 列",
   "spaces": "スペース {{size}}",
   "plainText": "プレーンテキスト",
@@ -66,7 +66,7 @@
   "error": {
     "invalid": "ファイル名、パス、内容、または設定が無効です。",
     "outside": "このウィンドウからアクセスできない場所です。",
-    "link": "Noir はシンボリックリンクをたどれません。",
+    "link": "NoirCodeEditor はシンボリックリンクをたどれません。",
     "missing": "ファイルまたはフォルダーが見つかりません。",
     "exists": "同じ名前の項目が既にあります。",
     "access": "アクセス権がないか、項目が使用中です。",
@@ -211,7 +211,7 @@
     "retry": "やり直す",
     "loading": "GitHub の接続状態を確認中…",
     "errors": {
-      "missingClientId": "GitHub Client ID（NOIR_GITHUB_CLIENT_ID）が設定されていません。環境変数 NOIR_GITHUB_CLIENT_ID を設定して Noir を再起動してください。",
+      "missingClientId": "GitHub Client ID（NOIR_GITHUB_CLIENT_ID）が設定されていません。環境変数 NOIR_GITHUB_CLIENT_ID を設定して NoirCodeEditor を再起動してください。",
       "noPendingFlow": "進行中の認証セッションがありません。もう一度お試しください。",
       "notAuthenticated": "先に GitHub でログインしてください。",
       "invalidUrl": "認証ページの URL が無効です。",
@@ -331,7 +331,7 @@
   },
   "lsp": {
     "title": "言語サーバー",
-    "description": "sudo なしで Noir 専用領域に言語サーバーを導入・削除できます。",
+    "description": "sudo なしで NoirCodeEditor 専用領域に言語サーバーを導入・削除できます。",
     "refresh": "更新",
     "install": "インストール",
     "uninstall": "アンインストール",
@@ -340,7 +340,7 @@
     "guide": "導入案内",
     "status": {
       "not_installed": "未導入",
-      "managed": "導入済み (Noir)",
+      "managed": "導入済み (NoirCodeEditor)",
       "system": "導入済み (システム)"
     },
     "servers": {
@@ -368,7 +368,7 @@
     "installingPrettier": "Prettier を導入中…",
     "npmNotFound": "npm が PATH に見つかりません。Node.js / npm を導入してから再試行してください。",
     "settingsTitle": "フォーマッター",
-    "settingsDescription": "Noir 専用領域に Prettier を自動導入してコード整形を行えます。",
+    "settingsDescription": "NoirCodeEditor 専用領域に Prettier を自動導入してコード整形を行えます。",
     "status": {
       "workspace": "ワークスペース"
     }

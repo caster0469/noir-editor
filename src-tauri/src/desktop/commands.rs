@@ -1247,7 +1247,7 @@ fn message(window: &Webview, question: &str, detail: &str, buttons: Buttons) -> 
         .app_handle()
         .dialog()
         .message(format!("{question}\n\n{detail}"))
-        .title("Noir")
+        .title("NoirCodeEditor")
         .parent(&window.window())
         .kind(MessageDialogKind::Warning)
         .buttons(buttons)

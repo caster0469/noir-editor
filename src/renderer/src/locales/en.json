@@ -49,7 +49,7 @@
   "restoreSession": "Restore session on startup",
   "apply": "Apply Settings",
   "settingsSaved": "Settings saved",
-  "initializing": "Opening Noir…",
+  "initializing": "Opening NoirCodeEditor…",
   "location": "Ln {{line}}, Col {{column}}",
   "spaces": "Spaces: {{size}}",
   "plainText": "Plain Text",
@@ -66,7 +66,7 @@
   "error": {
     "invalid": "The file name, path, content, or setting is invalid.",
     "outside": "This item is outside the files available to this window.",
-    "link": "Noir cannot follow symbolic links.",
+    "link": "NoirCodeEditor cannot follow symbolic links.",
     "missing": "The file or folder no longer exists.",
     "exists": "An item with that name already exists.",
     "access": "Permission denied or the item is in use.",
@@ -74,7 +74,7 @@
     "tooLarge": "The file exceeds the 8 MiB editor limit.",
     "conflict": "The file changed on disk. Reload it or save a copy.",
     "openTarget": "Choose a different name or close the destination tab.",
-    "io": "Noir could not complete the operation."
+    "io": "NoirCodeEditor could not complete the operation."
   },
   "terminal": {
     "title": "Terminal",
@@ -211,7 +211,7 @@
     "retry": "Try again",
     "loading": "Checking GitHub connection…",
     "errors": {
-      "missingClientId": "GitHub Client ID (NOIR_GITHUB_CLIENT_ID) is not configured. Set the NOIR_GITHUB_CLIENT_ID environment variable and restart Noir.",
+      "missingClientId": "GitHub Client ID (NOIR_GITHUB_CLIENT_ID) is not configured. Set the NOIR_GITHUB_CLIENT_ID environment variable and restart NoirCodeEditor.",
       "noPendingFlow": "No active authorization session. Please start again.",
       "notAuthenticated": "Please sign in to GitHub first.",
       "invalidUrl": "The verification URL is invalid.",
@@ -331,7 +331,7 @@
   },
   "lsp": {
     "title": "Language Servers",
-    "description": "Manage language servers locally in Noir without sudo.",
+    "description": "Manage language servers locally in NoirCodeEditor without sudo.",
     "refresh": "Refresh",
     "install": "Install",
     "uninstall": "Uninstall",
@@ -340,7 +340,7 @@
     "guide": "Guide",
     "status": {
       "not_installed": "Not installed",
-      "managed": "Installed (Noir)",
+      "managed": "Installed (NoirCodeEditor)",
       "system": "Installed (System)"
     },
     "servers": {
@@ -368,7 +368,7 @@
     "installingPrettier": "Installing Prettier…",
     "npmNotFound": "npm was not found in PATH. Install Node.js / npm and try again.",
     "settingsTitle": "Formatter",
-    "settingsDescription": "Manage Prettier in Noir's isolated directory without modifying your project.",
+    "settingsDescription": "Manage Prettier in NoirCodeEditor's isolated directory without modifying your project.",
     "status": {
       "workspace": "Workspace"
     }

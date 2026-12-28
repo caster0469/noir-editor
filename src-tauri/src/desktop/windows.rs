@@ -213,7 +213,7 @@ fn build_editor(app: &AppHandle, label: &str) -> tauri::Result<()> {
     let url = WebviewUrl::App("index.html".into());
     #[cfg(not(windows))]
     tauri::WebviewWindowBuilder::new(app, label, url)
-        .title("Noir")
+        .title("NoirCodeEditor")
         .inner_size(1250.0, 800.0)
         .min_inner_size(580.0, 400.0)
         .disable_drag_drop_handler()
@@ -229,7 +229,7 @@ fn build_editor(app: &AppHandle, label: &str) -> tauri::Result<()> {
         // A Wry WindowContent view has its own WM_SIZE handler that fills the
         // entire window. An explicit child lets Tauri manage each view's bounds.
         let window = tauri::window::WindowBuilder::new(app, label)
-            .title("Noir")
+            .title("NoirCodeEditor")
             .inner_size(1250.0, 800.0)
             .min_inner_size(580.0, 400.0)
             .drag_and_drop(false)

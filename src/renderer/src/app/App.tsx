@@ -126,7 +126,7 @@ export function App() {
   return (
     <div className="app">
       <div className="workbench">
-        <nav className="activity" aria-label="Noir">
+        <nav className="activity" aria-label="NoirCodeEditor">
           <div className="activity-brand" aria-hidden="true">
             <Braces size={18} />
           </div>
